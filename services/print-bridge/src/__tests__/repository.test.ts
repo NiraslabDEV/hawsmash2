@@ -33,6 +33,32 @@ describe('consulta da fila por loja', () => {
   });
 });
 
+describe('papel antigo não sai', () => {
+  it('com idade máxima, só pede à fila os jobs recentes', async () => {
+    const gte: Array<[string, unknown]> = [];
+    const chain = {
+      select: vi.fn(() => chain),
+      eq: vi.fn(() => chain),
+      gte: vi.fn((column: string, value: unknown) => {
+        gte.push([column, value]);
+        return chain;
+      }),
+      order: vi.fn(() => chain),
+      limit: vi.fn(async () => ({ data: [], error: null })),
+    };
+    const client = { from: vi.fn(() => chain) } as unknown as SupabaseClient;
+
+    await fetchQueuedJobs(
+      client,
+      '00000000-0000-4000-8000-000000000101',
+      120,
+      new Date('2026-11-19T12:00:00.000Z'),
+    );
+
+    expect(gte).toEqual([['created_at', '2026-11-19T10:00:00.000Z']]);
+  });
+});
+
 describe('reserva atómica do papel', () => {
   it('só reserva um job ainda queued da própria loja', async () => {
     const calls: Array<[string, unknown]> = [];

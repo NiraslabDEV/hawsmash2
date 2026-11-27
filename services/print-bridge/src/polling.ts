@@ -33,7 +33,11 @@ export async function processQueuedJobs(
   config: BridgeConfig,
   supabase: SupabaseClient,
 ): Promise<void> {
-  const { jobs, error } = await fetchQueuedJobs(supabase, config.storeId);
+  const { jobs, error } = await fetchQueuedJobs(
+    supabase,
+    config.storeId,
+    config.printMaxAgeMinutes,
+  );
   if (error) {
     console.error('[Poller] Erro ao buscar jobs:', error);
     return;

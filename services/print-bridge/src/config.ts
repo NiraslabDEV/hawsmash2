@@ -14,6 +14,13 @@ export interface BridgeConfig {
     counter: PrinterEndpoint;
   };
   pollIntervalMs: number;
+  /**
+   * Papel mais velho do que isto já não sai. Uma bridge que volta depois de
+   * horas ou dias desligada (impressora avariada, PC novo) não pode despejar
+   * na cozinha as comandas de pedidos já entregues. Os jobs ficam `queued`,
+   * sem imprimir; quem precisar de um talão antigo reimprime-o no POS.
+   */
+  printMaxAgeMinutes: number;
   localHttpHost: string;
   localHttpPort: number;
   localToken: string;
@@ -103,6 +110,12 @@ export function loadBridgeConfig(env: Environment): BridgeConfig {
       counter: resolvePrinter(env, 'COUNTER', printerPort),
     },
     pollIntervalMs: positiveInteger(env.POLL_INTERVAL_MS, 3000, 'POLL_INTERVAL_MS'),
+    printMaxAgeMinutes: positiveInteger(
+      env.PRINT_MAX_AGE_MINUTES,
+      120,
+      'PRINT_MAX_AGE_MINUTES',
+      7 * 24 * 60,
+    ),
     localHttpHost: env.LOCAL_HTTP_HOST?.trim() || '0.0.0.0',
     localHttpPort: positiveInteger(env.LOCAL_HTTP_PORT, 7777, 'LOCAL_HTTP_PORT', 65_535),
     localToken,

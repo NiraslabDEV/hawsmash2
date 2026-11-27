@@ -53,6 +53,14 @@ describe('configuração multi-loja do print-bridge', () => {
     });
     expect(config.localAllowedOrigins).toEqual(['https://staging.hawsmash.test']);
   });
+
+  it('papel com mais de 2 horas não sai, salvo configuração em contrário', () => {
+    expect(loadBridgeConfig(validEnv).printMaxAgeMinutes).toBe(120);
+    expect(loadBridgeConfig({ ...validEnv, PRINT_MAX_AGE_MINUTES: '30' }).printMaxAgeMinutes).toBe(30);
+    expect(() => loadBridgeConfig({ ...validEnv, PRINT_MAX_AGE_MINUTES: '0' })).toThrow(
+      'PRINT_MAX_AGE_MINUTES',
+    );
+  });
 });
 
 describe('routing das duas impressoras', () => {

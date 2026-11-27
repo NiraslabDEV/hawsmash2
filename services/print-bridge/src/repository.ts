@@ -7,12 +7,19 @@ export const PRINT_JOB_COLUMNS =
 export async function fetchQueuedJobs(
   client: SupabaseClient,
   storeId: string,
+  maxAgeMinutes?: number,
+  now: Date = new Date(),
 ): Promise<{ jobs: PrintJob[]; error: unknown }> {
-  const { data, error } = await client
+  let query = client
     .from('print_jobs')
     .select(PRINT_JOB_COLUMNS)
     .eq('store_id', storeId)
-    .eq('status', 'queued')
+    .eq('status', 'queued');
+  if (maxAgeMinutes) {
+    // Só papel recente: o resto fica na fila como histórico, sem sair.
+    query = query.gte('created_at', new Date(now.getTime() - maxAgeMinutes * 60_000).toISOString());
+  }
+  const { data, error } = await query
     .order('created_at', { ascending: true })
     .limit(10);
 
