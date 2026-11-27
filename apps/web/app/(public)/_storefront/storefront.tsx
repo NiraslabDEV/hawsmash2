@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { useBrand } from '@/lib/brand/context';
@@ -9,14 +10,16 @@ import { useBrand } from '@/lib/brand/context';
 import { useCart } from '@/utils/useCart';
 import { CART_STORE_KEY, shouldClearCart } from '@/lib/cart-store';
 import { serializeStoreCookie } from '@/lib/store-context';
+import { REORDER_NOTICE_KEY } from '@/lib/account/order-history';
 import { trackAddToCart, trackBeginCheckout, trackViewMenu } from '@/lib/analytics/track';
 import type { PublicStoreOption } from '@/lib/public-stores';
 
 import './landing.css';
 import { CartDrawer, StoreSwitchDialog } from './cart-drawer';
 import { ExtrasSheet } from './extras-sheet';
-import { CartIcon, MenuIcon, StoreIcon } from './icons';
+import { CartIcon, MenuIcon, OrdersIcon, StoreIcon } from './icons';
 import { MenuBanners } from './menu-banners';
+import { OrdersNewsDialog } from './orders-news';
 import { Footer, Hero, Marquee, Story } from './sections';
 import type { CartView, MenuItem, MenuPayload, MenuVariant } from './types';
 
@@ -44,6 +47,11 @@ export function Storefront({
   const [cartOpen, setCartOpen] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  // O que não voltou ao carrinho ao repetir um pedido: fica no carrinho até
+  // ele fechar, em vez de um balão que some antes de se ler.
+  const [cartNotice, setCartNotice] = useState<string | null>(null);
+  // Quem chega de "Repetir pedido" (?carrinho=1) vê o carrinho, não o aviso.
+  const [fromReorder, setFromReorder] = useState(false);
 
   const { data } = useQuery<MenuPayload>({
     queryKey: ['menu', store.slug],
@@ -95,6 +103,26 @@ export function Storefront({
     const timer = window.setTimeout(() => setToast(null), 2600);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  // Vindo de "Os meus pedidos": o carrinho já foi preenchido lá; aqui abre-se
+  // e diz-se o que ficou de fora. O parâmetro sai do URL para um refresh não
+  // voltar a abrir o carrinho.
+  useEffect(() => {
+    if (!hydrated) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('carrinho') !== '1') return;
+    setFromReorder(true);
+    setCartOpen(true);
+    url.searchParams.delete('carrinho');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    try {
+      const notice = window.sessionStorage.getItem(REORDER_NOTICE_KEY);
+      window.sessionStorage.removeItem(REORDER_NOTICE_KEY);
+      if (notice) setCartNotice(notice);
+    } catch {
+      // Sem storage não há recado; o carrinho já mostra o que entrou.
+    }
+  }, [hydrated]);
 
   const flatItems = useMemo(
     () => categories.flatMap((category) => category.items),
@@ -253,6 +281,11 @@ export function Storefront({
           </a>
 
           <div className="hs-nav-right">
+            <Link href="/meus-pedidos" className="hs-orders-link">
+              <OrdersIcon size={16} />
+              Os meus pedidos
+            </Link>
+
             <button
               type="button"
               className="hs-store-pill"
@@ -302,6 +335,10 @@ export function Storefront({
           <StoreIcon />
           <span className="hs-mobbtn-label">{store.short_name}</span>
         </button>
+        <Link href="/meus-pedidos" className="hs-mobbtn">
+          <OrdersIcon />
+          <span className="hs-mobbtn-label">Pedidos</span>
+        </Link>
         <button type="button" className="hs-mobbtn" onClick={() => setCartOpen(true)}>
           <CartIcon />
           {count > 0 && <span className="hs-mobbtn-count">{count}</span>}
@@ -314,12 +351,16 @@ export function Storefront({
         lines={lines}
         storeName={store.short_name}
         canCheckout={acceptingOrders}
-        onClose={() => setCartOpen(false)}
+        onClose={() => {
+          setCartOpen(false);
+          setCartNotice(null);
+        }}
         onCheckout={goToCheckout}
         onInc={(line) => setQtyByIndex(line.index, line.qty + 1)}
         onDec={(line) => setQtyByIndex(line.index, line.qty - 1)}
         onNotes={(line, notes) => setNotesByIndex(line.index, notes)}
         quickNotes={quickNotes}
+        notice={cartNotice}
       />
 
       {customizing && (
@@ -334,6 +375,8 @@ export function Storefront({
           }}
         />
       )}
+
+      <OrdersNewsDialog suppressed={fromReorder || cartOpen || switchOpen || customizing !== null} />
 
       {switchOpen && (
         <StoreSwitchDialog

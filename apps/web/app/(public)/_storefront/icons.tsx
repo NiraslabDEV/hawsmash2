@@ -64,3 +64,13 @@ export function MenuIcon({ size = 20, className }: IconProps) {
     </svg>
   );
 }
+
+/** Talão com seta de repetir — "Os meus pedidos". */
+export function OrdersIcon({ size = 20, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M6 2h12v20l-3-2-3 2-3-2-3 2z" />
+      <path d="M9 7h6M9 11h6M9 15h3" />
+    </svg>
+  );
+}

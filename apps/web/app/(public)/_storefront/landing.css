@@ -780,6 +780,16 @@
 .hs-drawer-total { display: flex; align-items: baseline; justify-content: space-between; }
 .hs-drawer-total .l { font-size: 11px; letter-spacing: 0.24em; text-transform: uppercase; color: var(--hs-ink-mute); }
 .hs-drawer-total .v { font-family: var(--font-display); font-size: 32px; color: var(--hs-gold); }
+.hs-drawer-notice {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(229, 169, 60, 0.45);
+  background: rgba(229, 169, 60, 0.08);
+  color: var(--hs-ink-soft, var(--hs-ink));
+  font-size: 13px;
+  line-height: 1.5;
+}
 .hs-drawer-empty { text-align: center; color: var(--hs-ink-mute); padding: 48px 0; font-size: 14px; }
 
 /* Toast de confirmação (o "no carrinho" do 1.0). */
@@ -854,6 +864,36 @@
 .hs-store-option[disabled] { opacity: 0.55; cursor: default; }
 .hs-store-option .nm { font-family: var(--font-condensed); font-size: 20px; letter-spacing: 0.1em; text-transform: uppercase; }
 .hs-store-option .st { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--hs-ink-mute); }
+
+/* ---------- OS MEUS PEDIDOS: entrada no topo + aviso da novidade ---------- */
+.hs-orders-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--hs-line-strong);
+  border-radius: 999px;
+  font-family: var(--font-condensed);
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--hs-ink);
+  transition: border-color 0.2s, color 0.2s;
+}
+.hs-orders-link:hover { border-color: var(--hs-gold); color: var(--hs-gold); }
+.hs-news { position: relative; text-align: center; display: grid; justify-items: center; }
+.hs-news-badge {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.24em; text-transform: uppercase;
+  color: var(--hs-bg-0); background: var(--hs-gold); border-radius: 999px; padding: 5px 12px; margin-bottom: 16px;
+}
+.hs-news-icon {
+  width: 64px; height: 64px; display: grid; place-items: center; margin-bottom: 14px;
+  border-radius: 50%; color: var(--hs-gold);
+  background: rgba(229, 169, 60, 0.1); border: 1px solid rgba(229, 169, 60, 0.4);
+}
+.hs-news p { line-height: 1.55; text-wrap: pretty; }
+.hs-news-cta { width: 100%; padding: 16px 20px; }
+.hs-news-later { width: 100%; margin-top: 10px; border-color: var(--hs-line-strong); color: var(--hs-ink-dim); }
 
 /* ---------- EXTRAS E OBSERVAÇÕES (1132) ---------- */
 .hs-sheet-card {
@@ -1248,6 +1288,8 @@
   .hs-section { padding: 64px 0; }
   .hs-brand-tag { display: none; }
   .hs-store-pill { padding: 8px 12px; font-size: 13px; }
+  /* No telemóvel "Pedidos" vive na barra de baixo. */
+  .hs-orders-link { display: none; }
   .hs-footer-grid { grid-template-columns: 1fr; }
   .hs-stats { grid-template-columns: repeat(2, 1fr); }
   .hs-body-pad { padding-bottom: 96px; }

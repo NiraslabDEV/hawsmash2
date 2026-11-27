@@ -27,6 +27,7 @@ export function CartDrawer({
   onCheckout,
   canCheckout,
   quickNotes = [],
+  notice = null,
 }: {
   open: boolean;
   lines: CartView[];
@@ -39,6 +40,8 @@ export function CartDrawer({
   canCheckout: boolean;
   /** Atalhos de observação da loja (1131). */
   quickNotes?: string[];
+  /** Recado no topo do carrinho (ex.: o que não voltou ao repetir um pedido). */
+  notice?: string | null;
 }) {
   // Pré-visualização apenas: o total que vale é o que o `create_order`
   // recalcula no servidor (CLAUDE §1, regra 2).
@@ -67,6 +70,11 @@ export function CartDrawer({
         </header>
 
         <div className="hs-drawer-body">
+          {notice && (
+            <p className="hs-drawer-notice" role="status">
+              {notice}
+            </p>
+          )}
           {lines.length === 0 && <p className="hs-drawer-empty">O carrinho está vazio.</p>}
 
           {lines.map((line) => {

@@ -6,7 +6,7 @@ A conta permite reconhecer um dispositivo e recuperar nome/moradas no checkout, 
 
 ## Quem usa e onde aparece
 
-O cliente usa a conta opcional no `/checkout`, com moradas guardadas, entrada por código e opção “Não sou eu”. O acompanhamento do pedido tenta vincular o dispositivo. Não há uma página independente `/perfil` ou `/conta`. O componente antigo MenuExperience contém identificação soft e overlays, mas não tem importador na montra activa.
+O cliente usa a conta opcional no `/checkout`, com moradas guardadas, entrada por código e opção “Não sou eu”. O acompanhamento do pedido tenta vincular o dispositivo. Desde 27/11/2026 há também `/meus-pedidos` (ver abaixo); não há página `/perfil` ou `/conta`. O componente antigo MenuExperience contém identificação soft e overlays, mas não tem importador na montra activa.
 
 Dono/gerente têm uma aba com label Clientes, em `/lista-espera`; porém a leitura directa de `customers` é owner-only e `customer_addresses` não tem grants de leitura directa ao browser. A capacidade visível não equivale à autorização efectiva. As RPCs de conta não concedem privilégios administrativos a essa aba.
 
@@ -21,6 +21,15 @@ Dono/gerente têm uma aba com label Clientes, em `/lista-espera`; porém a leitu
 O código tem validade de dez minutos e limite de tentativas na BD. A resposta de pedido de código não distingue número desconhecido de número sem email utilizável. O endereço completo não regressa ao browser: apenas uma pista mascarada. Falha de SMTP não bloqueia o formulário de compra.
 
 O cookie é httpOnly, SameSite Lax, Secure em produção, com prazo de um ano e âmbito do site. O token não é guardado pelo hook React; a BD guarda hashes do token/código. Num dispositivo partilhado a sessão também é partilhada; limpar os dados do browser remove o cookie. Estes limites são assumidos pelo ADR, não falhas de sincronização a ocultar ao utilizador.
+
+## Os meus pedidos e Repetir pedido (27/11/2026)
+
+`/meus-pedidos` (o `/pedidos` é do painel) mostra os últimos 15 pedidos do telefone da conta, com itens, estado e total, e o botão **Repetir pedido**. A montra liga-lhe pelo topo ("Os meus pedidos") e pela barra do telemóvel ("Pedidos"), e mostra uma vez por telemóvel o aviso da novidade (`localStorage hs_news_pedidos_v1`; mudar a versão volta a mostrá-lo).
+
+- GET `/api/account/orders` lê o telefone **só** do cookie (`account_me`) e consulta `orders`/`order_items` com service role. Sem sessão responde `signedIn: false`; o browser nunca escolhe o telefone. Não há migration: as RPCs e grants da conta ficam como estavam.
+- Repetir não copia preços (regra 2): `lib/account/order-history.ts` reconstrói produto, tamanho e extras **pelo nome** (é o que `order_items` guarda) contra o cardápio actual da loja do pedido. O que saiu do cardápio, está esgotado ou mudou de tamanho fica de fora, e um extra que já não existe cai; o carrinho diz-o no topo. Na mesma loja junta-se ao carrinho que lá está; noutra, substitui-o (§5).
+- Quem não está reconhecido entra com o mesmo código por email do checkout, ou fica ligado no fim do próximo pedido.
+- A cadeia V-01 (ids de pedido pelo telefone) está fechada no LIVE pela 1099 (confirmado no `migration list` a 27/11/2026); o histórico só acrescenta itens ao que a sessão já via.
 
 ## Dados e RPCs
 
