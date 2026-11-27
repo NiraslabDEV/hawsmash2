@@ -39,6 +39,7 @@ import { isPosPin, posIdleTimeoutMs } from '@/lib/pos/session';
 import {
   checkManualDiscount,
   couponErrorText,
+  couponPhone,
   discountPayload,
   posPromotionPreview,
   readCachedPromotions,
@@ -1230,18 +1231,28 @@ export function PosShell() {
     [lines, fulfillment, deliveryFeeCents, promotions, coupon, manual],
   );
 
-  async function applyCoupon() {
-    const code = couponCode.trim().toUpperCase();
+  /**
+   * Aplica o cupão escrito. Sem telefone não mostra um erro: abre logo o
+   * teclado do telefone, e confirmar o número aplica o cupão sozinho. Antes,
+   * o erro "pede o telefone" ficava no ecrã depois de o número estar escrito,
+   * e a venda saía sem o desconto se ninguém voltasse a carregar em Aplicar.
+   * `override` serve quem acabou de confirmar o código ou o telefone no
+   * teclado — o estado ainda não tem o valor novo nesse instante.
+   */
+  async function applyCoupon(override: { code?: string; phone?: string } = {}) {
+    const code = (override.code ?? couponCode).trim().toUpperCase();
     if (!code || !context) return;
-    if (!customerPhone.trim()) {
-      setCouponError(couponErrorText('coupon_requires_phone'));
+    const phone = couponPhone(override.phone ?? customerPhone);
+    if (!phone) {
+      setCouponError(null);
+      setKeyboardField('phone');
       return;
     }
     setCouponBusy(true);
     setCouponError(null);
     const { data, error: validateError } = await supabase.rpc('validate_referral', {
       p_code: code,
-      p_phone: customerPhone.trim(),
+      p_phone: phone,
       p_store_slug: context.storeSlug,
     });
     setCouponBusy(false);
@@ -3720,6 +3731,9 @@ export function PosShell() {
           não abre o de toque sozinho. */}
       {keyboardField && (
         <TouchKeyboard
+          // Um teclado por campo: do código do cupão salta-se directo para o
+          // telefone, e o rascunho de um não pode passar para o outro.
+          key={keyboardField}
           label={KEYBOARD_LABELS[keyboardField]}
           mode={keyboardField === 'phone' || keyboardField === 'discountValue' || keyboardField === 'fiscalNuit' ? 'tel' : 'text'}
           value={
@@ -3750,9 +3764,29 @@ export function PosShell() {
           onCancel={() => setKeyboardField(null)}
           onConfirm={(valor) => {
             if (keyboardField === 'name') setCustomerName(valor);
-            else if (keyboardField === 'phone') setCustomerPhone(valor);
+            else if (keyboardField === 'phone') {
+              setCustomerPhone(valor);
+              // Com um cupão escrito, o telefone novo é o que o valida: aplica
+              // (ou revalida) já, sem segundo toque em Aplicar.
+              if (online && couponCode.trim() && couponPhone(valor)) {
+                setKeyboardField(null);
+                void applyCoupon({ phone: valor });
+                return;
+              }
+            }
             else if (keyboardField === 'address') setCustomerAddress(valor);
-            else if (keyboardField === 'coupon') { setCouponCode(valor.toUpperCase()); setCouponError(null); }
+            else if (keyboardField === 'coupon') {
+              const code = valor.trim().toUpperCase();
+              setCouponCode(code);
+              setCouponError(null);
+              // Código confirmado = aplicar. Sem telefone, applyCoupon abre o
+              // teclado do telefone a seguir — por isso não se fecha aqui.
+              if (code) {
+                setKeyboardField(null);
+                void applyCoupon({ code });
+                return;
+              }
+            }
             else if (keyboardField === 'discountValue') setManualValue(valor.replace(/[^\d.,]/g, ''));
             else if (keyboardField === 'discountReason') setManualReason(valor);
             else if (keyboardField === 'tabNote') setTabNote(valor);

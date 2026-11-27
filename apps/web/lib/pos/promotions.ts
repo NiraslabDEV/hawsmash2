@@ -90,6 +90,17 @@ export function posPromotionPreview(input: {
 }
 
 /** O que a venda leva ao servidor (e à fila offline). */
+/**
+ * O telefone do cupão como a BD o guarda (`private.normalize_phone`): só
+ * dígitos, os últimos 9. "84 123 4567" e "+258841234567" são a mesma pessoa —
+ * sem isto, cada forma de escrever o número contava como um cliente novo e o
+ * mesmo telefone voltava a usar um código de "uma vez por pessoa".
+ */
+export function couponPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  return digits.length >= 9 ? digits.slice(-9) : digits;
+}
+
 export function discountPayload(input: {
   coupon: PosCoupon | null;
   customerPhone: string;
@@ -98,7 +109,8 @@ export function discountPayload(input: {
   const out: Record<string, unknown> = {};
   if (input.coupon) {
     out.referralCode = input.coupon.code;
-    if (input.customerPhone.trim()) out.customerPhone = input.customerPhone.trim();
+    const phone = couponPhone(input.customerPhone);
+    if (phone) out.customerPhone = phone;
   }
   if (input.manual) {
     out.manualDiscount = { type: input.manual.type, value: input.manual.value, reason: input.manual.reason.trim() };

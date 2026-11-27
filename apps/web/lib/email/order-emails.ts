@@ -58,6 +58,61 @@ export interface OrderEmailData {
     manualDiscountCents: number;
     deliveryDiscountCents: number;
   } | null;
+  /** O que foi comprado. Ausente/vazio = o email sai sem a lista, como antes. */
+  items?: OrderEmailItem[] | null;
+  subtotalCents?: number | null;
+  deliveryFeeCents?: number | null;
+  fulfillmentType?: string | null;
+  address?: string | null;
+}
+
+export interface OrderEmailItem {
+  name: string;
+  qty: number;
+  /** Preço de uma unidade, já com tamanho, opções e extras (como o servidor o fixou). */
+  unitPriceCents: number;
+  variant?: string | null;
+  /** Opções escolhidas e extras, já em texto ("Molho: Picante", "Extra: Bacon"). */
+  details?: string[];
+  notes?: string | null;
+}
+
+/** A tabela "o teu pedido". Só HTML de email (tabelas e estilos inline). */
+function itemsSummary(o: OrderEmailData): string {
+  const items = (o.items ?? []).filter((it) => it.name && it.qty > 0);
+  if (items.length === 0) return '';
+  const cell = 'padding:8px 0;border-bottom:1px solid #3a322c;vertical-align:top;';
+  const rows = items.map((it) => {
+    const extra = [
+      it.variant ? escapeHtml(it.variant) : '',
+      ...(it.details ?? []).map(escapeHtml),
+      it.notes ? `Nota: ${escapeHtml(it.notes)}` : '',
+    ].filter(Boolean);
+    return `<tr>
+          <td style="${cell}width:36px;color:#e5a93c;font-weight:bold;">${it.qty}×</td>
+          <td style="${cell}">${escapeHtml(it.name)}${extra.length ? `<div style="font-size:13px;color:#a8a29e;margin-top:2px;">${extra.join(' · ')}</div>` : ''}</td>
+          <td style="${cell}text-align:right;white-space:nowrap;">${money(it.unitPriceCents * it.qty)}</td>
+        </tr>`;
+  }).join('');
+  const line = (label: string, value: string) =>
+    `<tr><td></td><td style="padding:6px 0 0;color:#a8a29e;">${label}</td><td style="padding:6px 0 0;text-align:right;white-space:nowrap;color:#a8a29e;">${value}</td></tr>`;
+  const subtotal = Number.isInteger(o.subtotalCents) ? line('Subtotal', money(o.subtotalCents)) : '';
+  const delivery = o.fulfillmentType === 'delivery' && Number.isInteger(o.deliveryFeeCents)
+    ? line('Entrega', o.deliveryFeeCents ? money(o.deliveryFeeCents) : 'Grátis')
+    : '';
+  return `
+          <p style="margin:0 0 8px;"><strong>O seu pedido</strong></p>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;color:#e5e5e5;font-size:15px;margin-bottom:12px;">
+            ${rows}${subtotal}${delivery}
+          </table>`;
+}
+
+function fulfillmentLine(o: OrderEmailData): string {
+  if (o.fulfillmentType === 'delivery') {
+    return `<p><strong>Entrega em:</strong> ${escapeHtml(o.address || '—')}</p>`;
+  }
+  if (o.fulfillmentType === 'pickup') return '<p><strong>Levantamento</strong> na loja</p>';
+  return '';
 }
 
 function promoLines(p: OrderEmailData['promo']): string {
@@ -89,6 +144,8 @@ export function approvalEmail(o: OrderEmailData): {
         <div style="background: #1a1614; color: #e5e5e5; padding: 20px; border-radius: 8px; margin: 20px 0;">
           <p><strong>Número do Pedido:</strong> ${escapeHtml(o.orderNumber)}</p>
           ${store}
+          ${fulfillmentLine(o)}
+          ${itemsSummary(o)}
           ${promoLines(o.promo)}
           <p><strong>Total Pago:</strong> ${money(o.totalCents)}</p>
           <p><strong>Método de Pagamento:</strong> ${escapeHtml(String(o.paymentMethod ?? "").toUpperCase())}</p>
@@ -154,6 +211,10 @@ interface OrderRow {
   order_number: string;
   total_cents: number;
   payment_method: string | null;
+  subtotal_cents: number | null;
+  delivery_fee_cents: number | null;
+  fulfillment_type: string | null;
+  address: string | null;
   stores: { name: string | null; phone: string | null } | null;
 }
 
@@ -169,7 +230,7 @@ async function loadOrder(
     const { data, error } = await svc
       .from("orders")
       .select(
-        "store_id,status,customer_email,customer_name,order_number,total_cents,payment_method,stores(name,phone)",
+        "store_id,status,customer_email,customer_name,order_number,total_cents,payment_method,subtotal_cents,delivery_fee_cents,fulfillment_type,address,stores(name,phone)",
       )
       .eq("id", orderId)
       .maybeSingle();
@@ -207,6 +268,64 @@ async function loadPromo(svc: SupabaseClient, orderId: string): Promise<OrderEma
   }
 }
 
+type ItemRow = {
+  name_snapshot: string | null;
+  qty: number | null;
+  unit_price_cents: number | null;
+  variant_name_snapshot?: string | null;
+  notes: string | null;
+  addons?: unknown;
+  modifiers?: unknown;
+};
+
+const named = (value: unknown): string =>
+  value && typeof value === 'object' && typeof (value as { name?: unknown }).name === 'string'
+    ? (value as { name: string }).name.trim()
+    : '';
+
+/** Linhas do pedido em texto de email: opções escolhidas e extras como frases curtas. */
+export function emailItemsFromRows(rows: ItemRow[]): OrderEmailItem[] {
+  return rows.map((row) => {
+    const details: string[] = [];
+    for (const group of Array.isArray(row.modifiers) ? row.modifiers : []) {
+      const g = group as { group_name?: unknown; options?: unknown };
+      const options = (Array.isArray(g.options) ? g.options : []).map(named).filter(Boolean);
+      if (options.length === 0) continue;
+      details.push(typeof g.group_name === 'string' && g.group_name.trim()
+        ? `${g.group_name.trim()}: ${options.join(', ')}`
+        : options.join(', '));
+    }
+    const addons = (Array.isArray(row.addons) ? row.addons : []).map(named).filter(Boolean);
+    if (addons.length) details.push(`Extras: ${addons.join(', ')}`);
+    return {
+      name: row.name_snapshot ?? '',
+      qty: Number(row.qty) || 0,
+      unitPriceCents: Number(row.unit_price_cents) || 0,
+      variant: row.variant_name_snapshot ?? null,
+      details,
+      notes: row.notes?.trim() || null,
+    };
+  });
+}
+
+/**
+ * O que foi comprado. Leitura à parte e best-effort como a da promoção: se
+ * falhar, o email sai sem a lista — nunca deixa de sair por causa dela.
+ */
+async function loadItems(svc: SupabaseClient, orderId: string): Promise<OrderEmailItem[] | null> {
+  try {
+    const { data, error } = await svc
+      .from("order_items")
+      .select("name_snapshot,qty,unit_price_cents,variant_name_snapshot,notes,addons,modifiers")
+      .eq("order_id", orderId)
+      .order("id");
+    if (error || !data) return null;
+    return emailItemsFromRows(data as ItemRow[]);
+  } catch {
+    return null;
+  }
+}
+
 function emailData(order: OrderRow): OrderEmailData {
   return {
     customerName: order.customer_name,
@@ -215,6 +334,10 @@ function emailData(order: OrderRow): OrderEmailData {
     paymentMethod: order.payment_method,
     storeName: order.stores?.name ?? null,
     storePhone: order.stores?.phone ?? null,
+    subtotalCents: order.subtotal_cents,
+    deliveryFeeCents: order.delivery_fee_cents,
+    fulfillmentType: order.fulfillment_type,
+    address: order.address,
   };
 }
 
@@ -257,7 +380,8 @@ export async function sendApprovalEmailForOrder(
   if (!(PAID_STATES as readonly string[]).includes(order.status))
     return { ok: false, error: "invalid_state" };
   if (await hasSequence(svc, order, orderId, "paid")) return { ok: true };
-  const { subject, html } = approvalEmail({ ...emailData(order), promo: await loadPromo(svc, orderId) });
+  const [promo, items] = await Promise.all([loadPromo(svc, orderId), loadItems(svc, orderId)]);
+  const { subject, html } = approvalEmail({ ...emailData(order), promo, items });
   return sendMail({
     to: order.customer_email,
     subject,

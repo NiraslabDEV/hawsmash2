@@ -144,6 +144,9 @@
 .hf-fld-row { display: flex; align-items: center; gap: 12px; }
 .hf-fld-row > .hf-fld { flex: 1 1 auto; }
 select.hf-fld { appearance: none; -webkit-appearance: none; }
+/* Campo em falta no checkout: borda e frase no próprio campo, não um alerta. */
+.hf-fld[aria-invalid="true"] { border-color: var(--hs-ember); }
+.hf-fld-err { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--hs-ember); }
 textarea.hf-fld { min-height: 84px; align-items: flex-start; line-height: 1.5; resize: vertical; }
 
 /* ---------- CARTÃO DE ESCOLHA ---------- */

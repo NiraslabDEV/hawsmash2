@@ -43,12 +43,19 @@ import { clearPendingProof, readPendingProof, rememberPendingProof } from '@/lib
 import {
   forgetCheckout,
   forgetSavedAddress,
-  isEmail,
   readSavedAddress,
   readSavedCustomer,
   rememberCheckout,
   type SavedAddress as RememberedAddress,
 } from '@/lib/checkout-memory';
+import {
+  checkoutFieldErrors,
+  firstCheckoutError,
+  visibleValue,
+  type CheckoutField,
+  type CheckoutFieldErrors,
+  type CheckoutValues,
+} from '@/lib/checkout-fields';
 import {
   FunnelRail,
   FunnelFoot,
@@ -298,6 +305,18 @@ export default function CheckoutPage() {
   const [addressRestored, setAddressRestored] = useState(false);
   const rememberedAddress = useRef<RememberedAddress | null>(null);
   const [scheduledFor, setScheduledFor]       = useState<string | null>(null);
+  // O que falta, campo a campo, e os campos em si — para ler o que está no
+  // ecrã (autopreenchimento silencioso) e levar a pessoa ao que falta.
+  const [fieldErrors, setFieldErrors] = useState<CheckoutFieldErrors>({});
+  const fieldRefs = {
+    name: useRef<HTMLInputElement>(null),
+    phone: useRef<HTMLInputElement>(null),
+    email: useRef<HTMLInputElement>(null),
+    zone: useRef<HTMLSelectElement>(null),
+    address: useRef<HTMLInputElement>(null),
+  };
+  const clearFieldError = (field: CheckoutField) =>
+    setFieldErrors((cur) => (cur[field] ? { ...cur, [field]: undefined } : cur));
 
   // O método decide o fluxo: M-Pesa directo pode coexistir com e-Mola online.
   const [paymentFlow, setPaymentFlow]     = useState<PaymentFlow>('manual');
@@ -501,18 +520,18 @@ export default function CheckoutPage() {
     onError:   (error: Error) => alert(error.message),
   });
 
-  function buildOrderPayload(method: string) {
+  function buildOrderPayload(method: string, values: CheckoutValues) {
     return {
       // A loja escolhida manda: preços, zonas e cozinha de destino são dela.
       storeSlug,
-      customerName,
-      customerPhone,
-      customerEmail: customerEmail.trim(),
+      customerName: values.name,
+      customerPhone: values.phone,
+      customerEmail: values.email.trim(),
       fulfillmentType,
       // A morada fica no ecrã ao trocar para levantar (voltar à entrega não
       // obriga a reescrevê-la), mas só segue no pedido se for entrega.
-      deliveryZoneId: fulfillmentType === 'delivery' && deliveryZoneId ? deliveryZoneId : null,
-      address: fulfillmentType === 'delivery' && address ? address : null,
+      deliveryZoneId: values.delivery && values.zoneId ? values.zoneId : null,
+      address: values.delivery && values.address ? values.address : null,
       scheduledFor: scheduledFor || null,
       paymentMethod: method,
       notes: '',
@@ -531,21 +550,45 @@ export default function CheckoutPage() {
     };
   }
 
-  function validate(): boolean {
-    if (cart.length === 0)            { alert('Carrinho vazio'); return false; }
+  /**
+   * O que está escrito no ecrã. Alguns telemóveis autopreenchem nome, telefone
+   * e morada sem avisar a página: o campo aparecia cheio e o checkout dizia que
+   * faltavam os dados (relato da loja, Nov/2026). Na hora de pagar, vale o que
+   * a pessoa vê; o estado é alinhado com isso.
+   */
+  function readCheckoutValues(): CheckoutValues {
+    const values: CheckoutValues = {
+      name: visibleValue(fieldRefs.name.current?.value, customerName),
+      phone: visibleValue(fieldRefs.phone.current?.value, customerPhone),
+      email: visibleValue(fieldRefs.email.current?.value, customerEmail),
+      zoneId: visibleValue(fieldRefs.zone.current?.value, deliveryZoneId),
+      address: visibleValue(fieldRefs.address.current?.value, address),
+      delivery: fulfillmentType === 'delivery',
+    };
+    if (values.name !== customerName) setCustomerName(values.name);
+    if (values.phone !== customerPhone) setCustomerPhone(values.phone);
+    if (values.email !== customerEmail) setCustomerEmail(values.email);
+    if (values.zoneId !== deliveryZoneId) setDeliveryZoneId(values.zoneId);
+    if (values.address !== address) setAddress(values.address);
+    return values;
+  }
+
+  /** Os dados prontos a seguir, ou `null` com o campo em falta assinalado e à vista. */
+  function validate(): CheckoutValues | null {
+    if (cart.length === 0) { alert('Carrinho vazio'); return null; }
     if (wantInvoice) {
       const check = checkFiscalBuyer(fiscalBuyer);
-      if (!check.ok) { alert(check.error); return false; }
+      if (!check.ok) { alert(check.error); return null; }
     }
-    if (!customerName.trim() || !customerPhone.trim() || !customerEmail.trim()) {
-      alert('Preenche o nome, o telefone e o email.');
-      return false;
-    }
-    if (!isEmail(customerEmail)) { alert('Confirma o email — parece ter um erro.'); return false; }
-    if (fulfillmentType === 'delivery') {
-      if (!deliveryZoneId || !address) { alert('Por favor, selecione zona e morada'); return false; }
-    }
-    return true;
+    const values = readCheckoutValues();
+    const errors = checkoutFieldErrors(values);
+    setFieldErrors(errors);
+    const first = firstCheckoutError(errors);
+    if (!first) return values;
+    const field = fieldRefs[first].current;
+    field?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    field?.focus({ preventScroll: true });
+    return null;
   }
 
   useEffect(() => {
@@ -651,14 +694,16 @@ export default function CheckoutPage() {
 
   // Voltar no navegador não deve duplicar um pagamento ainda por resolver.
   const handleCreateManualOrder = async () => {
-    if (submissionInProgress.current || !validate()) return;
+    if (submissionInProgress.current) return;
+    const values = validate();
+    if (!values) return;
     submissionInProgress.current = true;
     setAutoSubmitting(true);
     try {
       if (await resumePendingCheckout()) return;
-      rememberCustomer();
+      rememberCustomer(values);
       trackAddPaymentInfo(cartTrackItems(), manualMethod);
-      const created = await createOrderMutation.mutateAsync(buildOrderPayload(manualMethod));
+      const created = await createOrderMutation.mutateAsync(buildOrderPayload(manualMethod, values));
       // A partir daqui o pedido existe. Guardar a referência antes de a pessoa
       // sair para o M-Pesa é o que a traz de volta a ESTE pedido.
       if (typeof created?.orderId === 'string') {
@@ -675,17 +720,19 @@ export default function CheckoutPage() {
 
   // Submissão automática: cria pedido digital e redireciona para Paysuite
   const handleCreateAutoOrder = async () => {
-    if (submissionInProgress.current || !autoMethod || !validate()) return;
+    if (submissionInProgress.current || !autoMethod) return;
+    const values = validate();
+    if (!values) return;
     submissionInProgress.current = true;
     setPaymentError(null);
     setAutoSubmitting(true);
     try {
       if (await resumePendingCheckout()) return;
-      rememberCustomer();
+      rememberCustomer(values);
       trackAddPaymentInfo(cartTrackItems(), autoMethod);
       const payload = {
-        ...buildOrderPayload(autoMethod),
-        ...(isDirectPayment ? { msisdn: (isEmolaDirect ? emolaPhone : mpesaPhone) || customerPhone } : {}),
+        ...buildOrderPayload(autoMethod, values),
+        ...(isDirectPayment ? { msisdn: (isEmolaDirect ? emolaPhone : mpesaPhone) || values.phone } : {}),
       };
       const clientCheckoutId = await getCheckoutAttempt(localStorage, payload);
       const res = await fetch('/api/payments', {
@@ -880,18 +927,18 @@ export default function CheckoutPage() {
   // Guarda o que o cliente escreveu para a próxima encomenda: no browser
   // sempre, e na conta quando o telemóvel já é reconhecido. Fire and forget —
   // a venda nunca espera nem pára por causa disto (§1, regra 1).
-  function rememberCustomer() {
-    const delivery = fulfillmentType === 'delivery' && address.trim() !== '';
+  function rememberCustomer(values: CheckoutValues) {
+    const delivery = values.delivery && values.address.trim() !== '';
     rememberCheckout(
       localStorage,
-      { name: customerName, phone: customerPhone, email: customerEmail },
-      delivery ? { address, zoneId: deliveryZoneId || null } : null,
+      { name: values.name, phone: values.phone, email: values.email },
+      delivery ? { address: values.address, zoneId: values.zoneId || null } : null,
     );
     if (!profile || !delivery || addressId) return;
     saveAddress({
       label: addressLabel || 'Morada',
-      address,
-      zoneId: deliveryZoneId || null,
+      address: values.address,
+      zoneId: values.zoneId || null,
     }).catch(() => {});
   }
 
@@ -1169,22 +1216,25 @@ export default function CheckoutPage() {
               <span className="hf-lbl">Nome *</span>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <span style={{ position: 'absolute', left: 16, color: 'var(--hs-ink-mute)', display: 'flex', pointerEvents: 'none' }}><IcoUser /></span>
-                <input type="text" name="name" required autoComplete="name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="hf-fld" style={{ paddingLeft: 46 }} placeholder="O teu nome" />
+                <input ref={fieldRefs.name} type="text" name="name" required autoComplete="name" value={customerName} onChange={(e) => { setCustomerName(e.target.value); clearFieldError('name'); }} aria-invalid={fieldErrors.name ? true : undefined} aria-describedby={fieldErrors.name ? 'err-name' : undefined} className="hf-fld" style={{ paddingLeft: 46 }} placeholder="O teu nome" />
               </div>
+              {fieldErrors.name && <p id="err-name" role="alert" className="hf-fld-err">{fieldErrors.name}</p>}
             </label>
             <label style={{ display: 'block' }}>
               <span className="hf-lbl">Telefone *</span>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <span style={{ position: 'absolute', left: 16, color: 'var(--hs-ink-mute)', display: 'flex', pointerEvents: 'none' }}><IcoPhone /></span>
-                <input type="tel" name="tel" required autoComplete="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="hf-fld num" style={{ paddingLeft: 46 }} placeholder="+258 XX XXX XXXX" />
+                <input ref={fieldRefs.phone} type="tel" name="tel" required autoComplete="tel" value={customerPhone} onChange={(e) => { setCustomerPhone(e.target.value); clearFieldError('phone'); }} aria-invalid={fieldErrors.phone ? true : undefined} aria-describedby={fieldErrors.phone ? 'err-phone' : undefined} className="hf-fld num" style={{ paddingLeft: 46 }} placeholder="+258 XX XXX XXXX" />
               </div>
+              {fieldErrors.phone && <p id="err-phone" role="alert" className="hf-fld-err">{fieldErrors.phone}</p>}
             </label>
             <label style={{ display: 'block' }}>
               <span className="hf-lbl">Email *</span>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <span style={{ position: 'absolute', left: 16, color: 'var(--hs-ink-mute)', display: 'flex', pointerEvents: 'none' }}><IcoMail /></span>
-                <input type="email" name="email" required autoComplete="email" inputMode="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} className="hf-fld" style={{ paddingLeft: 46 }} placeholder="email@exemplo.com" />
+                <input ref={fieldRefs.email} type="email" name="email" required autoComplete="email" inputMode="email" value={customerEmail} onChange={(e) => { setCustomerEmail(e.target.value); clearFieldError('email'); }} aria-invalid={fieldErrors.email ? true : undefined} aria-describedby={fieldErrors.email ? 'err-email' : undefined} className="hf-fld" style={{ paddingLeft: 46 }} placeholder="email@exemplo.com" />
               </div>
+              {fieldErrors.email && <p id="err-email" role="alert" className="hf-fld-err">{fieldErrors.email}</p>}
             </label>
 
             {fiscalActive && (
@@ -1286,8 +1336,11 @@ export default function CheckoutPage() {
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                   <span style={{ position: 'absolute', left: 16, color: 'var(--hs-ink-mute)', display: 'flex', pointerEvents: 'none' }}><IcoPin /></span>
                   <select
+                    ref={fieldRefs.zone}
                     value={deliveryZoneId}
-                    onChange={(e) => setDeliveryZoneId(e.target.value)}
+                    onChange={(e) => { setDeliveryZoneId(e.target.value); clearFieldError('zone'); }}
+                    aria-invalid={fieldErrors.zone ? true : undefined}
+                    aria-describedby={fieldErrors.zone ? 'err-zone' : undefined}
                     className="hf-fld"
                     style={{ paddingLeft: 46 }}
                   >
@@ -1297,18 +1350,23 @@ export default function CheckoutPage() {
                     ))}
                   </select>
                 </div>
+                {fieldErrors.zone && <p id="err-zone" role="alert" className="hf-fld-err">{fieldErrors.zone}</p>}
               </label>
               <label style={{ display: 'block' }}>
                 <span className="hf-lbl">Morada *</span>
                 <input
+                  ref={fieldRefs.address}
                   type="text"
                   name="address"
                   autoComplete="street-address"
                   value={address}
-                  onChange={(e) => { setAddress(e.target.value); setAddressRestored(false); }}
+                  onChange={(e) => { setAddress(e.target.value); setAddressRestored(false); clearFieldError('address'); }}
+                  aria-invalid={fieldErrors.address ? true : undefined}
+                  aria-describedby={fieldErrors.address ? 'err-address' : undefined}
                   className="hf-fld"
                   placeholder="Rua, número, bairro, ponto de referência…"
                 />
+                {fieldErrors.address && <p id="err-address" role="alert" className="hf-fld-err">{fieldErrors.address}</p>}
               </label>
               {addressRestored && !addressId && address !== '' && (
                 <p className="hf-note" style={{ alignItems: 'center', marginTop: -6 }}>

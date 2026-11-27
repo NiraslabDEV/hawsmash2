@@ -5,7 +5,7 @@ const state = vi.hoisted(() => ({ sendMail: vi.fn() }));
 vi.mock('../transport', () => ({ sendMail: state.sendMail, isEmailConfigured: () => true }));
 
 import {
-  approvalEmail, escapeHtml, ownerProofEmail, rejectionEmail,
+  approvalEmail, emailItemsFromRows, escapeHtml, ownerProofEmail, rejectionEmail,
   sendApprovalEmailForOrder, sendRejectionEmailForOrder,
 } from '../order-emails';
 
@@ -73,6 +73,58 @@ describe('conteúdo dos emails de pedido', () => {
     });
     expect(owner.html).toMatch(/120,50 MT/);
     expect(owner.html).toContain('Entrega');
+  });
+});
+
+describe('resumo do pedido no email de aprovação', () => {
+  it('lista cada artigo com quantidade, escolhas, extras e valor da linha', () => {
+    const items = emailItemsFromRows([
+      {
+        name_snapshot: 'Hawsmash Signature', qty: 2, unit_price_cents: 65000, variant_name_snapshot: 'Duplo',
+        notes: 'sem cebola',
+        modifiers: [{ group_name: 'Molho', options: [{ name: 'Picante' }] }],
+        addons: [{ name: 'Bacon', price_cents: 5000 }],
+      },
+      { name_snapshot: 'Coca-Cola <lata>', qty: 1, unit_price_cents: 8000, notes: null, modifiers: [], addons: [] },
+    ]);
+    const { html } = approvalEmail({
+      customerName: 'X', orderNumber: 'MPT-1', totalCents: 158000, paymentMethod: 'mpesa',
+      items, subtotalCents: 138000, deliveryFeeCents: 20000, fulfillmentType: 'delivery', address: 'Av. 24 de Julho',
+    });
+    expect(html).toContain('O seu pedido');
+    expect(html).toContain('2×');
+    expect(html).toContain('Hawsmash Signature');
+    expect(html).toContain('Duplo · Molho: Picante · Extras: Bacon · Nota: sem cebola');
+    expect(html).toContain('Coca-Cola &lt;lata&gt;');
+    expect(html).toMatch(/1[\s.  ]?300 MT/); // 2 × 650 MT
+    expect(html).toContain('Subtotal');
+    expect(html).toContain('Entrega em:');
+    expect(html).toContain('Av. 24 de Julho');
+  });
+
+  it('levantamento não mostra taxa de entrega; sem itens o email sai como antes', () => {
+    const pickup = approvalEmail({
+      customerName: 'X', orderNumber: 'MPT-1', totalCents: 8000, paymentMethod: 'mpesa', fulfillmentType: 'pickup',
+      items: [{ name: 'Água', qty: 1, unitPriceCents: 8000 }], subtotalCents: 8000, deliveryFeeCents: 0,
+    });
+    expect(pickup.html).toContain('Levantamento');
+    expect(pickup.html).not.toContain('>Entrega<');
+    const semItens = approvalEmail({ customerName: 'X', orderNumber: 'MPT-1', totalCents: 8000, paymentMethod: 'mpesa', items: [] });
+    expect(semItens.html).not.toContain('O seu pedido');
+  });
+
+  it('o envio lê as linhas do pedido e põe-nas no email', async () => {
+    const lines = [{ name_snapshot: 'Hawsmash Signature', qty: 1, unit_price_cents: 60000, notes: null, modifiers: [], addons: [] }];
+    const svc = { from: vi.fn((table: string) => {
+      const chain = {
+        select: vi.fn(() => chain), eq: vi.fn(() => chain), limit: vi.fn(() => chain),
+        order: vi.fn(async () => ({ data: table === 'order_items' ? lines : null, error: null })),
+        maybeSingle: vi.fn(async () => ({ data: table === 'orders' ? base : null, error: null })),
+      };
+      return chain;
+    }) } as unknown as SupabaseClient;
+    expect(await sendApprovalEmailForOrder(svc, orderId)).toEqual({ ok: true });
+    expect(state.sendMail.mock.calls[0][0].html).toContain('Hawsmash Signature');
   });
 });
 

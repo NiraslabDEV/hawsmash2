@@ -4,6 +4,7 @@ import type { CartLine } from '../cart';
 import {
   checkManualDiscount,
   couponErrorText,
+  couponPhone,
   discountPayload,
   posPromotionPreview,
   readCachedPromotions,
@@ -81,6 +82,21 @@ describe('discountPayload', () => {
       customerPhone: '841234567',
       manualDiscount: { type: 'cents', value: 1000, reason: 'Cliente habitual' },
     });
+  });
+
+  it('o telefone do cupão vai como a BD o guarda: o mesmo número escrito de outra forma é a mesma pessoa', () => {
+    const coupon = { code: 'FUNDADOR', type: 'discount_pct' as const, value: 50, giftItemId: null };
+    for (const typed of ['84 123 4567', '+258 84 123 4567', '00258841234567', '841234567']) {
+      expect(discountPayload({ coupon, customerPhone: typed, manual: null }).customerPhone).toBe('841234567');
+    }
+  });
+});
+
+describe('couponPhone', () => {
+  it('só dígitos, os últimos 9; vazio continua vazio', () => {
+    expect(couponPhone('+258 84-123-4567')).toBe('841234567');
+    expect(couponPhone('   ')).toBe('');
+    expect(couponPhone('8412')).toBe('8412');
   });
 });
 
