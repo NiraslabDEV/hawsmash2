@@ -1,8 +1,9 @@
 import { cents, formatMT } from '@delivery/core';
 import { parseCashSold, type CashSold } from '@delivery/receipt';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 import { businessDateLabel, dayShiftsLabel, type CashDayReport } from './day';
+
+export { buildCashClosePdf, buildCashDayPdf, type CashPdfBrand } from './report-pdf';
 
 export type CashCloseReport = {
   session_id: string;
@@ -26,6 +27,20 @@ export type CashCloseReport = {
   closed_by_name?: string | null;
   /** Os artigos que o turno congelou (1095); null nos fechos de antes. */
   sold?: CashSold | null;
+  /** Só para o PDF: o que a rota junta à volta do relatório congelado. */
+  troco_inicial_cents?: number;
+  store_name?: string | null;
+  store_address?: string | null;
+  opened_by_name?: string | null;
+  movements?: CashReportMovement[];
+};
+
+export type CashReportMovement = {
+  type: string;
+  amount_cents: number;
+  reason: string;
+  created_at: string;
+  by_name?: string | null;
 };
 
 type CashSessionRow = {
@@ -89,75 +104,8 @@ export function cashCloseReportFromSession(
     },
     closed_by_name: closedByName,
     sold: parseCashSold(raw.sold),
+    troco_inicial_cents: amount(raw.troco_inicial_cents),
   };
-}
-
-export async function buildCashClosePdf(
-  report: CashCloseReport,
-  brandName: string,
-): Promise<Uint8Array> {
-  const pdf = await PDFDocument.create();
-  pdf.setTitle(`Fecho de Caixa — ${brandName} ${report.store_short_name}`);
-  pdf.setSubject(report.shift_label);
-  pdf.setCreator(brandName);
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const page = pdf.addPage([595.28, 841.89]);
-  const gold = rgb(0.78, 0.48, 0.08);
-  const dark = rgb(0.12, 0.09, 0.07);
-  let y = 790;
-
-  const write = (text: string, options?: { size?: number; strong?: boolean; color?: ReturnType<typeof rgb> }) => {
-    page.drawText(text, {
-      x: 52,
-      y,
-      size: options?.size ?? 11,
-      font: options?.strong ? bold : regular,
-      color: options?.color ?? dark,
-    });
-    y -= (options?.size ?? 11) + 8;
-  };
-  const row = (label: string, value: string, strong = false) => {
-    page.drawText(label, { x: 52, y, size: 10, font: strong ? bold : regular, color: dark });
-    const width = (strong ? bold : regular).widthOfTextAtSize(value, 10);
-    page.drawText(value, { x: 543 - width, y, size: 10, font: strong ? bold : regular, color: dark });
-    y -= 22;
-  };
-
-  write(`${brandName.toUpperCase()} ${report.store_short_name.toUpperCase()}`, {
-    size: 12,
-    strong: true,
-    color: gold,
-  });
-  write('Fecho de Caixa', { size: 24, strong: true });
-  write(report.shift_label, { size: 11 });
-  write(`${dateTime(report.opened_at)} a ${dateTime(report.closed_at)}`, { size: 10 });
-  y -= 14;
-  write('Gaveta', { size: 13, strong: true, color: gold });
-  row('Fundo inicial', mt(report.opening_float_cents));
-  row('Vendas em dinheiro', mt(report.cash_sales_cents));
-  row('Sangrias', `-${mt(report.sangria_cents)}`);
-  row('Reforços', mt(report.reforco_cents));
-  row('Despesas', `-${mt(report.despesa_cents)}`);
-  row('Esperado na gaveta', mt(report.expected_cash_cents), true);
-  row('Valor contado', mt(report.counted_cash_cents), true);
-  row('Diferença', signedMT(report.difference_cents), true);
-  y -= 8;
-  write('Pagamentos por método', { size: 13, strong: true, color: gold });
-  row('Dinheiro', mt(report.payments.cash));
-  row('M-Pesa', mt(report.payments.mpesa));
-  row('e-Mola', mt(report.payments.emola));
-  row('Cartão', mt(report.payments.credit_card));
-  row('Total facturado', mt(report.total_faturado_cents), true);
-  row('Pedidos', String(report.total_pedidos));
-  if (report.difference_reason) {
-    y -= 8;
-    write('Motivo da diferença', { size: 13, strong: true, color: gold });
-    write(report.difference_reason.slice(0, 110), { size: 10 });
-  }
-  if (report.closed_by_name) write(`Fechado por: ${report.closed_by_name}`, { size: 10 });
-
-  return pdf.save();
 }
 
 const escapeHtml = (value: string) =>

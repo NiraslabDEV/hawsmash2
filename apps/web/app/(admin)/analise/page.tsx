@@ -182,7 +182,7 @@ const card = 'insight-panel';
 function ExportContabilidadeCard({ stores, isOwner, selectedStore }: { stores: Store[]; isOwner: boolean; selectedStore: string | null }) {
   const [storeId, setStoreId] = useState(selectedStore ?? 'all');
   const [layout, setLayout] = useState<AccountingLayout>('payments');
-  const [format, setFormat] = useState<CsvFormat>('excel');
+  const [format, setFormat] = useState<CsvFormat | 'pdf'>('excel');
   const [from, setFrom] = useState(() => `${maputoDate().slice(0, 7)}-01`);
   const [to, setTo] = useState(() => maputoDate());
   const ready = isOwner || stores.length > 0;
@@ -208,7 +208,7 @@ function ExportContabilidadeCard({ stores, isOwner, selectedStore }: { stores: S
       const blob = await res.blob();
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
-      link.download = `${layout === 'orders' ? 'pedidos' : 'pagamentos'}-${from}-a-${to}.csv`;
+      link.download = format === 'pdf' ? `resumo-vendas-${from}-a-${to}.pdf` : `${layout === 'orders' ? 'pedidos' : 'pagamentos'}-${from}-a-${to}.csv`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -231,17 +231,17 @@ function ExportContabilidadeCard({ stores, isOwner, selectedStore }: { stores: S
           </select></label>
           <label>De<input type="date" required value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
           <label>Até<input type="date" required value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
-          <label><span id="export-content-label">Conteúdo</span><select aria-labelledby="export-content-label" value={layout} onChange={(e) => setLayout(e.target.value as AccountingLayout)}>
+          <label><span id="export-content-label">Conteúdo</span><select aria-labelledby="export-content-label" value={layout} onChange={(e) => setLayout(e.target.value as AccountingLayout)} disabled={format === 'pdf'}>
             <option value="payments">Pagamentos detalhados</option><option value="orders">Resumo por pedido</option>
           </select></label>
-          <label><span id="export-format-label">Formato</span><select aria-labelledby="export-format-label" value={format} onChange={(e) => setFormat(e.target.value as CsvFormat)}>
-            <option value="excel">CSV para Excel (; / 123,45)</option><option value="standard">CSV padrão (, / 123.45)</option>
+          <label><span id="export-format-label">Formato</span><select aria-labelledby="export-format-label" value={format} onChange={(e) => setFormat(e.target.value as CsvFormat | 'pdf')}>
+            <option value="excel">CSV para Excel (; / 123,45)</option><option value="standard">CSV padrão (, / 123.45)</option><option value="pdf">PDF — resumo para o contabilista</option>
           </select></label>
           <button className="insight-button insight-button-primary" disabled={busy || !ready || !from || !to || from > to}>
-            <InsightIcon name="download" />{busy ? 'A gerar…' : 'Descarregar CSV'}
+            <InsightIcon name="download" />{busy ? 'A gerar…' : format === 'pdf' ? 'Descarregar PDF' : 'Descarregar CSV'}
           </button>
         </form>
-        <p className="insight-subtitle">{layout === 'payments' ? 'Uma linha por pagamento confirmado ou devolvido. O total do pedido repete-se nos pagamentos mistos; some a coluna de pagamentos.' : 'Uma linha por pedido, com o total da venda e os pagamentos confirmados e devolvidos em colunas separadas.'} Datas pela criação do pedido, em Maputo.</p>
+        <p className="insight-subtitle">{format === 'pdf' ? 'Resumo do período numa folha: recebido, devolvido e líquido, por meio de pagamento, canal, loja e dia. A lista detalhada continua no CSV.' : layout === 'payments' ? 'Uma linha por pagamento confirmado ou devolvido. O total do pedido repete-se nos pagamentos mistos; some a coluna de pagamentos.' : 'Uma linha por pedido, com o total da venda e os pagamentos confirmados e devolvidos em colunas separadas.'} Datas pela criação do pedido, em Maputo.</p>
         <details><summary>Importar para WinREST ou outro software</summary>
           <p className="insight-subtitle">Estes CSV servem para conferência e mapeamento. A importação directa depende da versão e do modelo aceite pelo software de destino. O formato WinREST ainda não está validado. A emissão fiscal é feita no software certificado, com os artigos, impostos e dados fiscais confirmados pelo contabilista.</p>
         </details>

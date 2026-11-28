@@ -2,15 +2,19 @@ import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { buildAccountingCsv } from '@/lib/admin/accounting-export';
+import { buildAccountingPdf } from '@/lib/admin/accounting-pdf';
+import { getBrand } from '@/lib/brand/server';
+import { pdfBrandFrom } from '@/lib/pdf/kit';
 
 export const dynamic = 'force-dynamic';
 const querySchema = z.object({
   store_id: z.union([z.literal('all'), z.string().uuid()]).default('all'),
   from: z.string().datetime({ offset: true }), to: z.string().datetime({ offset: true }),
   layout: z.enum(['payments', 'orders']).default('payments'),
-  format: z.enum(['standard', 'excel']).default('standard'),
+  format: z.enum(['standard', 'excel', 'pdf']).default('standard'),
 }).refine((q) => Date.parse(q.to) > Date.parse(q.from) && Date.parse(q.to) - Date.parse(q.from) <= 366 * 86400000);
 const headers = { 'Cache-Control': 'private, no-store', Vary: 'Authorization', 'X-Content-Type-Options': 'nosniff' };
+const maputoDate = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo' }).format(date);
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status, headers });
 
 export async function GET(request: Request) {
@@ -55,6 +59,23 @@ export async function GET(request: Request) {
       rows.push(...data);
       if (rows.length > expected) return fail('Os dados mudaram durante a leitura. Repita a exportação.', 409);
     } while (rows.length < expected);
+
+    if (query.format === 'pdf') {
+      // O resumo para o contabilista: as mesmas linhas, agregadas. As datas são as de Maputo.
+      const fromDate = maputoDate(new Date(query.from));
+      const toDate = maputoDate(new Date(Date.parse(query.to) - 1));
+      let storeLabel = 'Todas as lojas';
+      if (query.store_id !== 'all') {
+        const { data: store } = await supabase.from('stores').select('name').eq('id', query.store_id).maybeSingle();
+        storeLabel = store?.name ?? 'Loja';
+      }
+      const pdf = await buildAccountingPdf({ rows, storeLabel, fromDate, toDate }, pdfBrandFrom(await getBrand()));
+      return new NextResponse(Buffer.from(pdf), { headers: {
+        ...headers, 'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="resumo-vendas-${fromDate}-a-${toDate}.pdf"`,
+        'X-Export-Payment-Count': String(rows.length),
+      } });
+    }
 
     const csv = buildAccountingCsv(rows, query.layout, query.format);
     const filename = `${query.layout === 'orders' ? 'pedidos' : 'pagamentos'}-${query.from.slice(0, 10)}.csv`;

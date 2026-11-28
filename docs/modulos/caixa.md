@@ -60,7 +60,7 @@ A idempotência explícita do fecho do dia e da conta da mesa não deve ser atri
 | POS | [caixa-tab.tsx](../../apps/web/app/(pos)/pos/caixa-tab.tsx) e [caixa-historico.tsx](../../apps/web/app/(pos)/pos/caixa-historico.tsx) |
 | Reimpressão | [reprint-session.ts](../../apps/web/lib/cash/reprint-session.ts) (turno, 1108) e [reprint-day.ts](../../apps/web/lib/cash/reprint-day.ts) (dia, 1100) |
 | Painel | [caixa/page.tsx](../../apps/web/app/(admin)/caixa/page.tsx) e listagem de fechos diários |
-| PDF | [`GET /api/cash-sessions/[id]/report`](../../apps/web/app/api/cash-sessions/[id]/report/route.ts); [report.ts](../../apps/web/lib/cash/report.ts) |
+| PDF | [`GET /api/cash-sessions/[id]/report`](../../apps/web/app/api/cash-sessions/[id]/report/route.ts); [report-pdf.ts](../../apps/web/lib/cash/report-pdf.ts). Cabeçalho com a marca (cor e NUIT de `brand_settings`), veredicto da gaveta (certo/falta/sobra), cartões (facturado, pedidos, ticket médio, contado), conferência da gaveta com sinais, meios de pagamento com %, movimentos com motivo e autor, artigos vendidos com a conta até ao total dos pedidos, assinaturas e rodapé "não é factura". Lê o `report` congelado; nomes, morada e movimentos são best-effort à volta dele |
 | Email | [`/api/emails/send-cash-close-email`](../../apps/web/app/api/emails/send-cash-close-email/route.ts), [`/api/emails/send-cash-day-email`](../../apps/web/app/api/emails/send-cash-day-email/route.ts) |
 | Papel | `print_jobs` e formatos em [Impressão](impressao.md) |
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 
 import { buildCashClosePdf, cashCloseEmailHtml, cashCloseReportFromSession, type CashCloseReport } from '../report';
+import { pdfMT, pdfSafe } from '../report-pdf';
 
 const report: CashCloseReport = {
   session_id: '00000000-0000-4000-8000-000000000501',
@@ -32,6 +33,37 @@ describe('relatório de fecho de caixa', () => {
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBe(1);
     expect(pdf.getTitle()).toContain('Fecho de Caixa');
+  });
+
+  it('o PDF com artigos, movimentos e marca parte em páginas e não cai com emoji', async () => {
+    const items = Array.from({ length: 70 }, (_, index) => ({
+      name: index === 0 ? 'Smash 🍔 da Casa — edição “especial”' : `Artigo ${index}`,
+      variant: index % 2 ? 'WAGYU' : null,
+      qty: 70 - index,
+      total_cents: (70 - index) * 10000,
+    }));
+    const bytes = await buildCashClosePdf(
+      {
+        ...report,
+        opened_by_name: 'Ana',
+        store_name: 'Casa Teste Maputo',
+        movements: [{ type: 'sangria', amount_cents: 5000, reason: 'Banco', created_at: report.opened_at, by_name: 'Gerente' }],
+        sold: { items, items_total_cents: items.reduce((s, i) => s + i.total_cents, 0), delivery_fees_cents: 3000, discounts_cents: 1000 },
+      },
+      { name: 'Casa Teste', legalName: 'Casa Teste, Lda', nuit: '400000000', accent: '#e5a93c', accentDeep: 'nada', dark: null },
+      { generatedAt: new Date('2026-08-19T20:00:00Z') },
+    );
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBeGreaterThan(1);
+  });
+
+  it('dinheiro e texto no PDF', () => {
+    expect(pdfMT(567000)).toBe('5 670 MT');
+    expect(pdfMT(4443000)).toBe('44 430 MT');
+    expect(pdfMT(-15050)).toBe('-150,50 MT');
+    expect(pdfMT(0)).toBe('0 MT');
+    expect(pdfSafe('Smash 🍔 da casa .')).toBe('Smash da casa.');
+    expect(pdfSafe('Água “Vengo” − 1,5 L')).toBe('Água “Vengo” - 1,5 L');
   });
 
   it('gera email com loja, valores da gaveta, digitais e motivo', () => {

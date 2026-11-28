@@ -359,6 +359,13 @@ function DayItem({ day, storeName }: { day: DayCloseRow; storeName?: string }) {
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
+                  onClick={() => { void downloadStaffFile(`/api/cash-days/${day.id}/report`, `fecho-do-dia-${day.business_date}.pdf`).catch(() => undefined); }}
+                  className="rounded-lg border border-white/10 px-3 py-2 text-xs font-bold text-[#F5A623] hover:bg-white/[0.06]"
+                >
+                  Descarregar PDF do dia
+                </button>
+                <button
+                  type="button"
                   disabled={reprinting}
                   onClick={() => void reprint()}
                   className="rounded-lg border border-white/10 px-3 py-2 text-xs font-bold text-[#F5A623] hover:bg-white/[0.06] disabled:opacity-50"
