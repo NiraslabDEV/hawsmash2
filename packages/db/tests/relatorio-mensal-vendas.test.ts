@@ -165,18 +165,24 @@ beforeAll(async () => {
   // Junho, site cancelado: não é venda nem pagamento.
   await createOrder({ createdAt: "2020-06-08T18:00:00Z", totalCents: 30_000, status: "cancelled", channel: "pickup", method: "mpesa", paymentRow: false });
 
-  // O pedido do site de 6 de Junho veio do Instagram (1143).
-  const { data: sitePhone } = await admin.from("orders").select("id").eq("order_number", `REL-${suffix}-4`).single();
-  const { error: attrError } = await admin.from("order_attribution").insert({
-    order_id: sitePhone!.id, store_id: maputoStoreId, channel: "organic_social", source: "instagram", medium: "social",
+  // O pedido do site de 6 de Junho veio do Instagram (1143). Grava-se pelo
+  // caminho do site (record_order_attribution), que só aceita pedidos com
+  // menos de 30 minutos: põe-se a hora em "agora", grava-se, e devolve-se Junho.
+  const siteOrderId = orderIds[3]!;
+  const { error: nowError } = await admin.from("orders").update({ created_at: new Date().toISOString() }).eq("id", siteOrderId);
+  if (nowError) throw new Error(`Setup relatório: hora — ${nowError.message}`);
+  const { error: attrError } = await admin.rpc("record_order_attribution", {
+    p_order_id: siteOrderId,
+    p_payload: { channel: "organic_social", source: "instagram", medium: "social" },
   });
   if (attrError) throw new Error(`Setup relatório: origem — ${attrError.message}`);
+  const { error: backError } = await admin.from("orders").update({ created_at: "2020-06-06T18:00:00Z" }).eq("id", siteOrderId);
+  if (backError) throw new Error(`Setup relatório: hora de volta — ${backError.message}`);
 });
 
 afterAll(async () => {
   if (!admin) return;
   if (orderIds.length > 0) {
-    await admin.from("order_attribution").delete().in("order_id", orderIds);
     await admin.from("event_log").delete().in("order_id", orderIds);
     await admin.from("order_items").delete().in("order_id", orderIds);
     await admin.from("payments").delete().in("order_id", orderIds);
