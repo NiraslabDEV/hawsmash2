@@ -154,8 +154,21 @@ export type TextOptions = {
 
 export type Tone = { fg: RGB; bg: RGB };
 
-/** Uma célula de tabela: texto, ou texto com um complemento mais claro a seguir. */
-export type Cell = string | { text: string; sub?: string | null; color?: RGB; bold?: boolean };
+/**
+ * Uma célula de tabela: texto, ou texto com um complemento mais claro a seguir.
+ * `bar` (0 a 1) desenha uma barra na cor da marca em vez de texto.
+ */
+export type Cell = string | { text: string; sub?: string | null; color?: RGB; bold?: boolean; bar?: number };
+
+/**
+ * Uma linha de tabela. `group` é o cabeçalho de um grupo (categoria), `total`
+ * a linha que fecha e `strong` uma linha em destaque; `{ note }` é uma
+ * sub-linha pequena por baixo da anterior (as variantes de um produto).
+ */
+export type Row = Cell[] | { cells: Cell[]; kind?: 'group' | 'total' | 'strong' } | { note: string };
+
+/** Um destaque com o início a negrito: `{ lead: '1 674 pedidos', text: 'em Novembro.' }`. */
+export type Bullet = string | { lead?: string; text: string };
 
 export type Column = { label: string; width: number; align?: 'left' | 'right'; bold?: boolean; muted?: boolean };
 
@@ -366,21 +379,130 @@ export class PdfDoc {
     this.y -= 50;
   }
 
-  /** Cartões de números grandes; o primeiro leva a cor da marca. */
-  cards(items: Array<[string, string, string?]>) {
+  /**
+   * Cartões de números grandes; o primeiro leva a cor da marca (`accent` escolhe
+   * outro, `null` nenhum). Com `perRow` partem-se em filas.
+   */
+  cards(items: Array<[string, string, string?]>, o: { perRow?: number; accent?: number | null } = {}) {
+    const perRow = Math.max(1, o.perRow ?? items.length);
+    const accentIndex = o.accent === undefined ? 0 : o.accent;
     const gap = 10;
-    const h = 62;
-    const width = (CONTENT - gap * (items.length - 1)) / items.length;
-    this.ensure(h + 20);
-    items.forEach(([label, value, hint], index) => {
-      const x = MARGIN + index * (width + gap);
-      this.box(x, this.y - h, width, h, { color: this.colors.panel, radius: 6 });
-      this.page.drawRectangle({ x, y: this.y - h + 10, width: 3, height: 42, color: index === 0 ? this.colors.accent : this.colors.rule });
-      this.text(label.toUpperCase(), x + 14, this.y - 18, { size: 7, font: this.fonts.bold, color: this.colors.muted, maxWidth: width - 20 });
-      this.text(value, x + 14, this.y - 38, { size: items.length > 4 ? 13 : 15, font: this.fonts.bold, maxWidth: width - 20 });
-      if (hint) this.text(hint, x + 14, this.y - 52, { size: 7.5, color: this.colors.faint, maxWidth: width - 20 });
+    for (let start = 0; start < items.length; start += perRow) {
+      const row = items.slice(start, start + perRow);
+      const width = (CONTENT - gap * (perRow - 1)) / perRow;
+      // A nota do cartão quebra em duas linhas em vez de ser cortada; a fila cresce.
+      const hints = row.map(([, , hint]) => (hint ? this.wrap(hint, this.fonts.regular, 7.5, width - 20).slice(0, 2) : []));
+      const h = hints.some((lines) => lines.length > 1) ? 70 : 62;
+      this.ensure(h + 20);
+      row.forEach(([label, value], offset) => {
+        const index = start + offset;
+        const x = MARGIN + offset * (width + gap);
+        this.box(x, this.y - h, width, h, { color: this.colors.panel, radius: 6 });
+        this.page.drawRectangle({ x, y: this.y - h + 10, width: 3, height: h - 20, color: index === accentIndex ? this.colors.accent : this.colors.rule });
+        this.text(label.toUpperCase(), x + 14, this.y - 18, { size: 7, font: this.fonts.bold, color: this.colors.muted, maxWidth: width - 20 });
+        this.text(value, x + 14, this.y - 38, { size: perRow > 4 ? 13 : 15, font: this.fonts.bold, maxWidth: width - 20 });
+        hints[offset]!.forEach((line, lineIndex) =>
+          this.text(line, x + 14, this.y - 52 - lineIndex * 9, { size: 7.5, color: this.colors.faint, maxWidth: width - 20 }),
+        );
+      });
+      this.y -= h + (start + perRow < items.length ? 10 : 22);
+    }
+  }
+
+  /** Quebra de linha com partes a negrito (os destaques). */
+  private richWrap(parts: Array<{ text: string; bold?: boolean }>, size: number, maxWidth: number) {
+    type Piece = { text: string; bold: boolean };
+    const lines: Piece[][] = [];
+    let line: Piece[] = [];
+    let width = 0;
+    const space = this.fonts.regular.widthOfTextAtSize(' ', size);
+    for (const part of parts) {
+      const font = part.bold ? this.fonts.bold : this.fonts.regular;
+      for (const word of pdfSafe(part.text).split(' ').filter(Boolean)) {
+        const w = font.widthOfTextAtSize(word, size);
+        if (line.length && width + space + w > maxWidth) {
+          lines.push(line);
+          line = [];
+          width = 0;
+        }
+        width += (line.length ? space : 0) + w;
+        line.push({ text: word, bold: Boolean(part.bold) });
+      }
+    }
+    if (line.length) lines.push(line);
+    return lines;
+  }
+
+  /** Lista de destaques numa caixa, com o início de cada um a negrito. */
+  bullets(title: string, items: Bullet[]) {
+    const size = 9.5;
+    const lead = 13;
+    const inner = CONTENT - 46;
+    const wrapped = items.map((item) => {
+      const value = typeof item === 'string' ? { text: item } : item;
+      return this.richWrap([...(value.lead ? [{ text: value.lead, bold: true }] : []), { text: value.text }], size, inner);
     });
-    this.y -= h + 22;
+    const height = 30 + wrapped.reduce((sum, lines) => sum + lines.length * lead + 4, 0);
+    this.ensure(height + 10);
+    this.box(MARGIN, this.y - height, CONTENT, height, { color: this.colors.panel, radius: 6 });
+    this.text(title.toUpperCase(), MARGIN + 16, this.y - 17, { size: 7.5, font: this.fonts.bold, color: this.colors.accentDeep });
+    let y = this.y - 33;
+    const space = this.fonts.regular.widthOfTextAtSize(' ', size);
+    for (const lines of wrapped) {
+      this.box(MARGIN + 17, y + 2.5, 4, 4, { color: this.colors.accent, radius: 2 });
+      for (const line of lines) {
+        let x = MARGIN + 30;
+        for (const piece of line) {
+          const font = piece.bold ? this.fonts.bold : this.fonts.regular;
+          this.page.drawText(piece.text, { x, y, size, font, color: this.colors.ink });
+          x += font.widthOfTextAtSize(piece.text, size) + space;
+        }
+        y -= lead;
+      }
+      y -= 4;
+    }
+    this.y -= height + 20;
+  }
+
+  /** Uma nota curta e clara por baixo de uma tabela. */
+  caption(value: string, o: { x?: number; width?: number } = {}) {
+    const x = o.x ?? MARGIN;
+    const width = o.width ?? CONTENT;
+    const lines = this.wrap(value, this.fonts.regular, 8, width);
+    this.y += 6;
+    lines.forEach((line) => {
+      this.text(line, x, this.y, { size: 8, color: this.colors.muted });
+      this.y -= 11;
+    });
+    this.y -= 12;
+  }
+
+  /**
+   * Dois blocos lado a lado. Cada um recebe a sua coluna (x, largura) e desenha
+   * a partir do mesmo y; no fim, o cursor fica por baixo do mais comprido.
+   * `height` é a estimativa para não partir os dois a meio de uma página.
+   */
+  side(height: number, left: (x: number, width: number) => void, right: (x: number, width: number) => void, gap = 24) {
+    this.ensure(height);
+    const width = (CONTENT - gap) / 2;
+    const top = this.y;
+    left(MARGIN, width);
+    const leftEnd = this.y;
+    this.y = top;
+    right(MARGIN + width + gap, width);
+    this.y = Math.min(leftEnd, this.y);
+  }
+
+  /** O espaço que cabe até ao rodapé, a partir do cursor. */
+  get room(): number {
+    return this.y - MARGIN - FOOTER_SPACE;
+  }
+
+  /** A altura que uma tabela vai ocupar (para `side` e para não a partir). */
+  static tableHeight(rows: Row[], dense = false): number {
+    const [rowH, noteH] = dense ? [15, 10] : [18, 12];
+    const body = rows.reduce<number>((sum, row) => sum + (!Array.isArray(row) && 'note' in row ? noteH : rowH), 0);
+    return 24 + 22 + Math.max(body, rowH) + 14;
   }
 
   /**
@@ -446,47 +568,108 @@ export class PdfDoc {
    * Tabela com cabeçalho escuro, zebra e cabeçalho repetido quando muda de página.
    * As larguras somam até `CONTENT`; a coluna sem largura fica com o resto.
    */
-  table(o: { title: string; aside?: string; columns: Column[]; rows: Cell[][]; empty?: string; minRows?: number }) {
-    const rowH = 18;
-    this.ensure(24 + 22 + rowH * Math.min(Math.max(o.rows.length, 1), o.minRows ?? 3));
-    this.section(o.title, { aside: o.aside });
+  table(o: {
+    title: string;
+    aside?: string;
+    columns: Column[];
+    rows: Row[];
+    empty?: string;
+    minRows?: number;
+    /** Coluna própria (para `side`); por omissão a largura toda. */
+    x?: number;
+    width?: number;
+    /** Quem chama já garantiu o espaço (tabelas lado a lado não partem). */
+    noBreak?: boolean;
+    /** Não partir: se não couber aqui e couber numa página, começa na seguinte. */
+    keep?: boolean;
+    /** Linhas mais baixas e letra mais pequena (listas longas, colunas estreitas). */
+    dense?: boolean;
+  }) {
+    const rowH = o.dense ? 15 : 18;
+    const noteH = o.dense ? 10 : 12;
+    const fontSize = o.dense ? 8.5 : 9.5;
+    const mutedSize = o.dense ? 8 : 8.5;
+    const pad = o.dense ? 4 : 5;
+    const left = o.x ?? MARGIN;
+    const width = o.width ?? CONTENT;
+    const whole = PdfDoc.tableHeight(o.rows, o.dense);
+    if (!o.noBreak) {
+      const keep = o.keep && whole <= PAGE[1] - 2 * MARGIN - 30 - FOOTER_SPACE;
+      this.ensure(keep ? whole : 24 + 22 + rowH * Math.min(Math.max(o.rows.length, 1), o.minRows ?? 3));
+    }
+    this.section(o.title, { aside: o.aside, x: left, width });
     if (o.rows.length === 0) {
-      this.text(o.empty ?? 'Sem registos.', MARGIN, this.y, { size: 9.5, color: this.colors.muted });
+      this.text(o.empty ?? 'Sem registos.', left, this.y, { size: 9.5, color: this.colors.muted, maxWidth: width });
       this.y -= 22;
       return;
     }
-    // Posições: esquerda de cada coluna; o texto alinhado à direita usa a borda direita menos 8.
+    // A coluna com largura 0 fica com o resto; o texto à direita usa a borda direita menos 8.
+    const fixed = o.columns.reduce((sum, column) => sum + column.width, 0);
+    const widths = o.columns.map((column) => column.width || Math.max(0, width - fixed));
     const lefts: number[] = [];
-    let cursor = MARGIN;
-    for (const column of o.columns) {
+    let cursor = left;
+    for (const w of widths) {
       lefts.push(cursor);
-      cursor += column.width;
+      cursor += w;
     }
     const drawHead = () => {
-      this.box(MARGIN, this.y - 6, CONTENT, 20, { color: this.colors.dark, radius: 3 });
+      this.box(left, this.y - 6, width, 20, { color: this.colors.dark, radius: 3 });
       o.columns.forEach((column, index) => {
-        const x = column.align === 'right' ? lefts[index]! + column.width - 8 : lefts[index]! + 8;
-        this.text(column.label.toUpperCase(), x, this.y, { size: 7.5, font: this.fonts.bold, color: this.colors.white, align: column.align ?? 'left', maxWidth: column.width - 10 });
+        const x = column.align === 'right' ? lefts[index]! + widths[index]! - 8 : lefts[index]! + 8;
+        this.text(column.label.toUpperCase(), x, this.y, { size: 7.5, font: this.fonts.bold, color: this.colors.white, align: column.align ?? 'left', maxWidth: widths[index]! - 10 });
       });
       this.y -= 22;
     };
     drawHead();
-    o.rows.forEach((row, rowIndex) => {
-      if (this.ensure(rowH)) {
-        this.section(`${o.title} (cont.)`, { aside: o.aside });
+    let stripe = false;
+    let dataRows = 0;
+    for (const row of o.rows) {
+      if (!Array.isArray(row) && 'note' in row) {
+        if (!o.noBreak && this.ensure(noteH)) {
+          this.section(`${o.title} (cont.)`, { aside: o.aside, x: left, width });
+          drawHead();
+        }
+        // A sub-linha herda o fundo da linha de cima.
+        if (stripe) this.page.drawRectangle({ x: left, y: this.y + rowH - pad - noteH, width, height: noteH, color: this.colors.panel });
+        this.text(row.note, left + 16, this.y + rowH - pad - noteH + 3, { size: o.dense ? 7 : 7.5, color: this.colors.accentDeep, maxWidth: width - 24 });
+        this.y -= noteH;
+        continue;
+      }
+      if (!o.noBreak && this.ensure(rowH)) {
+        this.section(`${o.title} (cont.)`, { aside: o.aside, x: left, width });
         drawHead();
       }
-      if (rowIndex % 2 === 1) this.page.drawRectangle({ x: MARGIN, y: this.y - 5, width: CONTENT, height: rowH, color: this.colors.panel });
-      row.forEach((cell, index) => {
+      const kind = Array.isArray(row) ? undefined : row.kind;
+      const cells = Array.isArray(row) ? row : row.cells;
+      if (kind === 'group') {
+        stripe = false;
+        dataRows = 0;
+        this.page.drawRectangle({ x: left, y: this.y - pad, width, height: rowH, color: this.colors.panel });
+        this.page.drawRectangle({ x: left, y: this.y - pad, width: 2.5, height: rowH, color: this.colors.accent });
+      } else if (kind === 'total') {
+        stripe = false;
+        this.hr(left, this.y + rowH - pad, width, this.colors.muted);
+      } else {
+        stripe = dataRows % 2 === 1;
+        dataRows += 1;
+        if (stripe) this.page.drawRectangle({ x: left, y: this.y - pad, width, height: rowH, color: this.colors.panel });
+      }
+      cells.forEach((cell, index) => {
         const column = o.columns[index];
         if (!column) return;
         const value = typeof cell === 'string' ? { text: cell } : cell;
-        const font = value.bold || column.bold ? this.fonts.bold : this.fonts.regular;
+        const columnWidth = widths[index]!;
+        if (typeof value.bar === 'number') {
+          const barWidth = (columnWidth - 16) * Math.min(1, Math.max(0, value.bar));
+          if (barWidth > 0) this.box(lefts[index]! + 8, this.y - 1, Math.max(3, barWidth), o.dense ? 6 : 7, { color: this.colors.accent, radius: 2 });
+          return;
+        }
+        const font = value.bold || column.bold || kind ? this.fonts.bold : this.fonts.regular;
         const color = value.color ?? (column.muted ? this.colors.muted : this.colors.ink);
-        const size = column.muted ? 8.5 : 9.5;
-        const inner = column.width - 16;
+        const size = column.muted ? mutedSize : fontSize;
+        const inner = columnWidth - 16;
         if (column.align === 'right') {
-          this.text(value.text, lefts[index]! + column.width - 8, this.y, { size, font, color, align: 'right', maxWidth: inner });
+          this.text(value.text, lefts[index]! + columnWidth - 8, this.y, { size, font, color, align: 'right', maxWidth: inner });
           return;
         }
         const x = lefts[index]! + 8;
@@ -496,7 +679,7 @@ export class PdfDoc {
         }
       });
       this.y -= rowH;
-    });
+    }
     this.y -= 14;
   }
 

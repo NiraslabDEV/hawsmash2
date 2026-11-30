@@ -20,8 +20,8 @@ const METHOD_LABEL: Record<string, string> = {
   credit_card: 'Cartão',
 };
 const CHANNEL_LABEL: Record<string, string> = {
-  delivery: 'Entrega',
-  pickup: 'Levantamento',
+  delivery: 'Site · entrega',
+  pickup: 'Site · levantamento',
   counter: 'Balcão',
   dine_in: 'Mesa',
 };
@@ -106,7 +106,7 @@ export async function buildAccountingPdf(
   doc.cards([
     ['Recebido', pdfMT(all.confirmed), 'pagamentos confirmados'],
     ['Pedidos', pdfInt(orders), 'com pagamento confirmado'],
-    ['Ticket médio', pdfMT(orders ? Math.round(all.confirmed / orders) : 0), 'por pedido'],
+    ['Ticket médio', pdfMT(orders ? Math.round(all.confirmed / orders / 100) * 100 : 0), 'por pedido'],
     ['Devolvido', pdfMT(all.refunded), 'anulações'],
   ]);
 
@@ -173,7 +173,7 @@ export async function buildAccountingPdf(
     });
 
     doc.note(doc.tones.neutral, 'Sobre este resumo', [
-      'Valores dos pagamentos confirmados e devolvidos de pedidos criados no período, à hora de Maputo. "Digital" junta M-Pesa, e-Mola e cartão.',
+      'Valores dos pagamentos confirmados e devolvidos de pedidos criados no período, à hora de Maputo. "Digital" junta M-Pesa, e-Mola e cartão. Os pedidos do site pagos por comprovativo entram pelo total do pedido, no meio que o cliente usou.',
       'A lista completa, pagamento a pagamento, está no CSV da mesma exportação. A emissão fiscal faz-se no software certificado.',
     ]);
 

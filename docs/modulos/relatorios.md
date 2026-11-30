@@ -14,7 +14,8 @@ O dono vê consolidado e lojas; o gerente consulta as suas lojas. Caixa e cozinh
 | `get_funnel_metrics` / `get_attribution_report` | Aquisição, etapas e atribuição de receita online |
 | `get_upsell_metrics` | Vistas/aceites, unidades confirmadas, receita e margem estimada |
 | `report_cmv` na aba Estoque | Consumo/custo/margem de produto; ver [estoque](estoque.md) |
-| `export_sales_for_accounting` | Linhas de pagamentos para exportar sob o perfil/loja do utilizador |
+| `export_sales_for_accounting` | Linhas de pagamentos para exportar sob o perfil/loja do utilizador; o site por comprovativo entra pelo pedido (1142) |
+| `get_monthly_sales_report` | O relatório do mês em PDF: facturação, produtos, dias, horas, canais, meios, zonas, cancelados e clientes (1142) |
 | `get_daily_digest` | Vendas/caixa/incidentes por loja no resumo diário |
 | `get_monthly_digest` | Mês por loja comparado com o anterior, artigos e contexto Google |
 | `get_promotions_summary` na aba Promoções | 30 dias de 2x1, cupões, entrega grátis e desconto manual, com receita dos pedidos com promoção; ver [promoções](promocoes.md) |
@@ -33,7 +34,9 @@ No painel: **Análise → Vendas → Pronto para a contabilidade**. Existem dois
 | Pagamentos detalhados | Uma linha por pagamento confirmed/refunded; somar valor do pagamento por estado, nunca repetir total do pedido em pagamentos mistos |
 | Resumo por pedido | Uma linha por loja/número do pedido; total uma vez, confirmados e devolvidos separados |
 
-O período filtra **criação do pedido**, não a data contabilística de recebimento/devolução. Conserva o estado do pedido, incluindo `cancelled`. Pedidos sem pagamentos confirmados/devolvidos ficam fora. `refunded` é o estado e montante gravados; não produz nota de crédito nem uma nova transacção fiscal.
+O período filtra **criação do pedido**, não a data contabilística de recebimento/devolução. Conserva o estado do pedido, incluindo `cancelled`. Pedidos sem pagamentos confirmados/devolvidos ficam fora.
+
+**O site por comprovativo (1142).** O pagamento M-Pesa/e-Mola conferido à mão não escreve em `payments`: o meio fica em `orders.payment_method`. Até 30/11/2026 a exportação lia só `payments` e deixava de fora todas as vendas do site (Novembro de 2026: cerca de 590 mil MT). Agora um pedido do site já aprovado (`paid`, `approved`, `in_preparation`, `ready`, `delivered`), sem nenhuma linha em `payments` e com meio diferente de `no_payment`, entra como **um pagamento confirmado do total**, com a referência do pedido. Quem tem linha em `payments` (balcão, mesa, Paysuite) continua igual. Um pedido do site cancelado depois de aprovado não aparece como devolvido: não há registo do reembolso. `refunded` é o estado e montante gravados; não produz nota de crédito nem uma nova transacção fiscal.
 
 Campos comuns por ordem:
 
@@ -70,6 +73,14 @@ A paginação entre pedidos HTTP não é snapshot transaccional. Uma alteração
 O formato é CSV genérico, **não um importador WinREST validado nem facturação fiscal certificada**. A pesquisa registada em 24/09/2026 apontava uma [integração WinREST via parceiro](https://ontop.pt/blog/integracao-winrest-woocommerce/) e a [documentação de importação Moloni](https://www.moloni.pt/suporte/posso-importar-dados-para-o-moloni); nenhuma prova compatibilidade deste ficheiro com a instalação do contabilista. Essas referências são histórico da pesquisa, não uma verificação nova.
 
 Para fechar **B-112**, obter versão/módulo e especificação oficial aceite, identificar loja/série/referência externa, artigos, pagamentos e campos fiscais; decidir se o destino emite documentos ou recebe movimentos. Ensaiar numa empresa de testes venda simples/mista, entrega, desconto, anulação/devolução e reimportação sem duplicação. Não inferir impostos/NUIT do total pago nem atribuir um nome de fornecedor a um formato ainda não validado.
+
+## Relatório do mês (PDF)
+
+No painel: **Análise → Vendas → Relatório do mês**. Escolhe-se a loja (o dono também "Todas as lojas") e um dos últimos 12 meses; nos três primeiros dias do mês, o pré-seleccionado é o mês que acabou. GET `/api/reports/sales-month?store_id=…&month=AAAA-MM` segue o contrato da exportação: Bearer do painel, `getUser`, a RPC corre como o utilizador, nunca com service role. Sem sessão 401, loja de outro gerente 403, função ainda não aplicada 503.
+
+`get_monthly_sales_report(p_month, p_store_id)` é `SECURITY DEFINER` com a mesma porta da exportação (dono para todas; gerente só as suas; caixa/cozinha não). Só lê. Conta **pedidos entregues** criados no mês à hora de Maputo; cancelados à parte. Facturação = `total_cents` (com taxas de entrega). Os meios somam o que entrou: os pagamentos confirmados do balcão e, no site sem linha em `payments`, o meio e o total do pedido; num pagamento misto o pedido conta em cada meio. Cliente = os últimos 9 dígitos do telefone; "novo" = a primeira compra entregue desse telefone, em qualquer loja, é do mês. A comparação com o mês anterior é por dia com vendas.
+
+O PDF (`lib/reports/sales-month-pdf.ts`, kit comum dos PDFs) repete as secções do relatório de Outubro de 2026 feito à mão e aprovado pelo cliente: números do mês, destaques, categorias, os 10 produtos que mais facturaram, canais e meios, semanas e dias da semana, produto a produto com variantes, dia a dia, horas, zonas, mesas, cancelados, clientes e os 15 que mais gastaram. Num mês em curso, as médias param no último dia com vendas (hoje só conta se já vendeu). Não é documento fiscal e não o diz ser.
 
 ## Resumos diário e mensal
 

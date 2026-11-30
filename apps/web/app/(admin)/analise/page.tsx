@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { UpsellInsights } from '@/components/admin/upsell-insights';
-import { fetchAccountingExport } from '@/lib/admin/export-client';
+import { fetchAccountingExport, fetchStaffReport } from '@/lib/admin/export-client';
+import { MONTHS } from '@/lib/reports/sales-month';
 import type { AccountingLayout, CsvFormat } from '@/lib/admin/accounting-export';
 import { cents, formatMT } from '@delivery/core';
 import { analysisPeriodStart, maputoDate, nextMaputoDay } from '@/lib/admin/analysis-period';
@@ -179,6 +180,76 @@ const PERIOD_LABELS: Record<Period, string> = { day: 'Últimas 24 horas', week: 
 const chartTooltip = { backgroundColor: '#2a231d', border: '1px solid #796957', borderRadius: 10, color: '#faf6ef', fontSize: 13 };
 const card = 'insight-panel';
 
+/** Os últimos 12 meses, do actual para trás: `2026-11` → "Novembro de 2026". */
+function reportMonths(today: string) {
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7)) - 1;
+  return Array.from({ length: 12 }, (_, back) => {
+    const index = (month - back + 12 * 2) % 12;
+    const y = year - Math.floor((back - month + 11) / 12);
+    const value = `${y}-${String(index + 1).padStart(2, '0')}`;
+    return { value, label: `${MONTHS[index]} de ${y}${back === 0 ? ' (em curso)' : ''}` };
+  });
+}
+
+function RelatorioMensalCard({ stores, isOwner, selectedStore }: { stores: Store[]; isOwner: boolean; selectedStore: string | null }) {
+  const today = maputoDate();
+  const months = useMemo(() => reportMonths(today), [today]);
+  const [storeId, setStoreId] = useState(selectedStore ?? (isOwner ? 'all' : stores[0]?.id ?? 'all'));
+  // Nos primeiros dias do mês, o que se pede é o mês que acabou.
+  const [month, setMonth] = useState(() => (Number(today.slice(8, 10)) <= 3 ? months[1]!.value : months[0]!.value));
+  const ready = isOwner || stores.length > 0;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleDownload() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetchStaffReport('/api/reports/sales-month', new URLSearchParams({ store_id: storeId, month }));
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? 'Não foi possível gerar o relatório.');
+      }
+      const blob = await res.blob();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      const store = storeId === 'all' ? 'todas-as-lojas' : (stores.find((s) => s.id === storeId)?.short_name ?? 'loja').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      link.download = `relatorio-vendas-${store}-${month}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao gerar o relatório.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div id="relatorio-mensal" className="insight-export">
+      <InsightPanel title="Relatório do mês" description="O mês inteiro num PDF para ler e partilhar: facturação, produtos, dias, horas, canais, pagamentos e clientes.">
+        <form onSubmit={(event) => { event.preventDefault(); void handleDownload(); }}>
+          <label><span id="month-store-label">Loja</span><select aria-labelledby="month-store-label" value={storeId} onChange={(e) => setStoreId(e.target.value)} disabled={!ready}>
+            {isOwner && <option value="all">Todas as lojas</option>}
+            {!ready && <option value="all">A carregar lojas…</option>}
+            {stores.map((s) => <option key={s.id} value={s.id}>{s.short_name}</option>)}
+          </select></label>
+          <label><span id="month-label">Mês</span><select aria-labelledby="month-label" value={month} onChange={(e) => setMonth(e.target.value)}>
+            {months.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+          </select></label>
+          <button className="insight-button insight-button-primary" disabled={busy || !ready}>
+            <InsightIcon name="download" />{busy ? 'A gerar…' : 'Descarregar relatório (PDF)'}
+          </button>
+        </form>
+        <p className="insight-subtitle">Pedidos entregues do mês, à hora de Maputo, com o site e o balcão juntos. Num mês em curso, conta até ao último dia com vendas.</p>
+        {error && <p role="alert" className="mt-3 text-[#ffb099]">{error}</p>}
+      </InsightPanel>
+    </div>
+  );
+}
+
 function ExportContabilidadeCard({ stores, isOwner, selectedStore }: { stores: Store[]; isOwner: boolean; selectedStore: string | null }) {
   const [storeId, setStoreId] = useState(selectedStore ?? 'all');
   const [layout, setLayout] = useState<AccountingLayout>('payments');
@@ -241,7 +312,7 @@ function ExportContabilidadeCard({ stores, isOwner, selectedStore }: { stores: S
             <InsightIcon name="download" />{busy ? 'A gerar…' : format === 'pdf' ? 'Descarregar PDF' : 'Descarregar CSV'}
           </button>
         </form>
-        <p className="insight-subtitle">{format === 'pdf' ? 'Resumo do período numa folha: recebido, devolvido e líquido, por meio de pagamento, canal, loja e dia. A lista detalhada continua no CSV.' : layout === 'payments' ? 'Uma linha por pagamento confirmado ou devolvido. O total do pedido repete-se nos pagamentos mistos; some a coluna de pagamentos.' : 'Uma linha por pedido, com o total da venda e os pagamentos confirmados e devolvidos em colunas separadas.'} Datas pela criação do pedido, em Maputo.</p>
+        <p className="insight-subtitle">{format === 'pdf' ? 'Resumo do período: recebido, devolvido e líquido, por meio de pagamento, canal, loja e dia. A lista detalhada continua no CSV.' : layout === 'payments' ? 'Uma linha por pagamento confirmado ou devolvido. O total do pedido repete-se nos pagamentos mistos; some a coluna de pagamentos.' : 'Uma linha por pedido, com o total da venda e os pagamentos confirmados e devolvidos em colunas separadas.'} Datas pela criação do pedido, em Maputo.</p>
         <details><summary>Importar para WinREST ou outro software</summary>
           <p className="insight-subtitle">Estes CSV servem para conferência e mapeamento. A importação directa depende da versão e do modelo aceite pelo software de destino. O formato WinREST ainda não está validado. A emissão fiscal é feita no software certificado, com os artigos, impostos e dados fiscais confirmados pelo contabilista.</p>
         </details>
@@ -541,6 +612,7 @@ export default function AnalisePage() {
               </div>
             </div>
           </div>
+          <RelatorioMensalCard key={`mes-${storeId ?? 'all'}`} stores={stores.filter((s) => isOwner || myStoreIds.includes(s.id))} isOwner={isOwner} selectedStore={storeId ?? null} />
           <ExportContabilidadeCard key={storeId ?? 'all'} stores={stores.filter((s) => isOwner || myStoreIds.includes(s.id))} isOwner={isOwner} selectedStore={storeId ?? null} />
         </>
       )}
