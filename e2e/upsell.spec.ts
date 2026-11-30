@@ -33,6 +33,12 @@ test.beforeAll(async () => {
   if (prepareError) throw new Error(`E2E upsell: preparar itens — ${prepareError.message}`);
 });
 
+// "Os meus pedidos" avisa a novidade numa janela por cima da montra, 1,8 s
+// depois de abrir. Estes testes medem a venda, não o aviso: entram como quem já o viu.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem('hs_news_pedidos_v1', '1'));
+});
+
 async function dismissCookies(page: Page) {
   await page
     .getByRole('button', { name: 'Recusar' })

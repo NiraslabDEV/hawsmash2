@@ -40,6 +40,12 @@ test.beforeAll(async () => {
   if (prepareError) throw new Error(`E2E loja: preparar item — ${prepareError.message}`);
 });
 
+// "Os meus pedidos" avisa a novidade numa janela por cima da montra, 1,8 s
+// depois de abrir. Estes testes medem a venda, não o aviso: entram como quem já o viu.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem('hs_news_pedidos_v1', '1'));
+});
+
 test.afterAll(async () => {
   if (!admin || createdOrderIds.length === 0) return;
   await admin.from('stock_movements').delete().in('order_id', createdOrderIds);
