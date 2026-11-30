@@ -39,6 +39,7 @@ describe('GET sales-month', () => {
     expect(res.headers.get('cache-control')).toContain('no-store');
     expect(mock.createClient).toHaveBeenCalledWith('http://127.0.0.1:3020', 'PLACEHOLDER_ANON', expect.objectContaining({ global: { headers: { Authorization: 'Bearer PLACEHOLDER_TOKEN' } } }));
     expect(mock.rpc).toHaveBeenCalledWith('get_monthly_sales_report', { p_month: '2026-11-01', p_store_id: null });
+    expect(mock.rpc).toHaveBeenCalledWith('get_monthly_acquisition_report', { p_month: '2026-11-01', p_store_id: null });
     expect(Buffer.from(await res.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
   });
 
@@ -59,6 +60,18 @@ describe('GET sales-month', () => {
     expect((await GET(request())).status).toBe(403);
     mock.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'not found' } });
     expect((await GET(request())).status).toBe(503);
+  });
+
+  it('a aquisição falhar não impede o relatório', async () => {
+    mock.rpc.mockImplementation(async (fn: string) =>
+      fn === 'get_monthly_sales_report' ? { data: report, error: null } : { data: null, error: { code: 'PGRST202', message: 'not found' } },
+    );
+    expect((await GET(request())).status).toBe(200);
+    mock.rpc.mockImplementation(async (fn: string) => {
+      if (fn === 'get_monthly_sales_report') return { data: report, error: null };
+      throw new Error('rede');
+    });
+    expect((await GET(request())).status).toBe(200);
   });
 
   it('dados fora do contrato não geram um PDF a meio', async () => {

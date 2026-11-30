@@ -3,7 +3,9 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
 import { getBrand } from '@/lib/brand/server';
+import { fetchPlaceSummary } from '@/lib/google/places';
 import { pdfBrandFrom } from '@/lib/pdf/kit';
+import type { GoogleLive } from '@/lib/reports/sales-month-acquisition';
 import { buildSalesMonthPdf } from '@/lib/reports/sales-month-pdf';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +16,36 @@ const querySchema = z.object({
 });
 const headers = { 'Cache-Control': 'private, no-store', Vary: 'Authorization', 'X-Content-Type-Options': 'nosniff' };
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status, headers });
+const maputoMonth = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo' }).format(date).slice(0, 7);
+
+type GoogleRow = { store_id: string; place_id: string | null; rating: number | null; review_count: number | null };
+
+/**
+ * A nota de hoje no Google, para as lojas cujo mês ainda não tem fotografia.
+ * Só no mês em curso ou no que acabou de fechar — um mês antigo com a nota de
+ * hoje seria mentira. Nunca lança nem atrasa o PDF mais do que o timeout.
+ */
+async function readGoogleToday(month: string, acquisition: unknown): Promise<GoogleLive[]> {
+  const apiKey = process.env.GOOGLE_PLACES_API_KEY;
+  if (!apiKey || !acquisition || typeof acquisition !== 'object') return [];
+  const now = new Date();
+  const previous = new Date(now.getTime() - 32 * 86_400_000);
+  if (month !== maputoMonth(now) && month !== maputoMonth(previous)) return [];
+  const stores = ((acquisition as { google?: GoogleRow[] }).google ?? []).filter(
+    (store) => store.place_id && store.rating === null && store.review_count === null,
+  );
+  const results = await Promise.all(
+    stores.map(async (store): Promise<GoogleLive | null> => {
+      const result = await fetchPlaceSummary(store.place_id!, apiKey);
+      if (!result.ok) {
+        console.error('[relatorio-mensal] Google:', result.error);
+        return null;
+      }
+      return { storeId: store.store_id, rating: result.place.rating, reviewCount: result.place.reviewCount };
+    }),
+  );
+  return results.filter((item): item is GoogleLive => item !== null);
+}
 
 /**
  * O relatório mensal de vendas em PDF. Mesmo contrato da exportação do
@@ -49,7 +81,17 @@ export async function GET(request: Request) {
       return fail('Não foi possível ler as vendas do mês. Tente novamente.', 503);
     }
 
-    const pdf = await buildSalesMonthPdf(data, pdfBrandFrom(await getBrand()));
+    // A aquisição e o Google são marketing: se falharem, o relatório sai sem eles.
+    const params = { p_month: `${query.month}-01`, p_store_id: query.store_id === 'all' ? null : query.store_id };
+    const acquisitionResult = await supabase.rpc('get_monthly_acquisition_report', params).then(
+      (result) => result,
+      () => ({ data: null, error: { message: 'rpc_failed' } }),
+    );
+    if (acquisitionResult.error) console.error('[relatorio-mensal] aquisição:', acquisitionResult.error.message);
+    const acquisition = acquisitionResult.error ? undefined : acquisitionResult.data;
+    const googleLive = await readGoogleToday(query.month, acquisition).catch(() => []);
+
+    const pdf = await buildSalesMonthPdf(data, pdfBrandFrom(await getBrand()), {}, { acquisition, googleLive });
     return new NextResponse(Buffer.from(pdf), {
       headers: {
         ...headers,

@@ -148,6 +148,16 @@ describe('cookie', () => {
     expect(readCookie(header, 'dl_attr_last')).toBeNull();
     expect(readCookie(null, 'dl_session')).toBeNull();
   });
+
+  it('lê o toque como o servidor o recebe: o Next codifica-o ao gravar (1143)', () => {
+    // O valor exacto que o hawsmash.com grava: encodeTouch + a codificação do Next.
+    const touch = { ch: 'organic_social', s: 'instagram', m: 'social', ts: 1764500000000 };
+    const header = `dl_session=abc123; dl_attr_last=${encodeURIComponent(encodeTouch(touch as never))}`;
+    expect(decodeTouch(readCookie(header, 'dl_attr_last'))).toMatchObject({ ch: 'organic_social', s: 'instagram' });
+    // E um valor só codificado uma vez continua a servir.
+    expect(decodeTouch(readCookie(`dl_attr_last=${encodeTouch(touch as never)}`, 'dl_attr_last'))).toMatchObject({ s: 'instagram' });
+    expect(readCookie('dl_attr_last=%E0%A4%A', 'dl_attr_last')).toBe('%E0%A4%A');
+  });
 });
 
 describe('attributionPayload', () => {

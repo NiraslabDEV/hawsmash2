@@ -26,6 +26,19 @@ import {
   wholeMT,
   type SalesMonth,
 } from './sales-month';
+import {
+  acquisitionSchema,
+  change,
+  googleProfiles,
+  originLines,
+  signedPct,
+  topOrigins,
+  type Acquisition,
+  type GoogleLive,
+} from './sales-month-acquisition';
+
+/** O que o relatório leva além das vendas. Tudo opcional: faltar não pára o PDF. */
+export type SalesMonthExtras = { acquisition?: unknown; googleLive?: GoogleLive[] };
 
 /** MT inteiros com o sufixo (cartões e frases). */
 const mt = (valueCents: number) => pdfMT(wholeMT(valueCents));
@@ -37,8 +50,16 @@ const blank = (length: number): Row[] => Array.from({ length }, () => []);
 const PAGE_ROOM = PAGE[1] - 2 * MARGIN - 30 - 48;
 const shortWeek = (label: string) => label.replace(/ \(.*\)$/, '');
 
-export async function buildSalesMonthPdf(input: unknown, brand: PdfBrand, options: PdfOptions = {}): Promise<Uint8Array> {
+export async function buildSalesMonthPdf(
+  input: unknown,
+  brand: PdfBrand,
+  options: PdfOptions = {},
+  extras: SalesMonthExtras = {},
+): Promise<Uint8Array> {
   const report: SalesMonth = salesMonthSchema.parse(input);
+  // A aquisição é marketing: se vier estragada, o relatório sai sem ela (regra 1).
+  const parsedAcquisition = extras.acquisition === undefined ? null : acquisitionSchema.safeParse(extras.acquisition);
+  const acquisition: Acquisition | null = parsedAcquisition?.success ? parsedAcquisition.data : null;
   const info = monthInfo(report.month);
   const generatedAt = options.generatedAt ?? new Date();
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo' }).format(generatedAt);
@@ -376,6 +397,125 @@ export async function buildSalesMonthPdf(input: unknown, brand: PdfBrand, option
       );
     },
   );
+
+  // ── aquisição: de onde vêm as visitas e os pedidos do site ─────────────
+  if (acquisition && acquisition.funil.visitas > 0) {
+    const f = acquisition.funil;
+    const lines = originLines(acquisition);
+    const top = topOrigins(lines);
+    const knownOrders = lines.filter((line) => line.key !== 'unknown').reduce((sum, line) => sum + line.pedidos, 0);
+    const allOrders = lines.reduce((sum, line) => sum + line.pedidos, 0);
+    const visitsChange = change(f.visitas, acquisition.funil_anterior.visitas);
+    const conversion = f.visitas ? Math.round((kpi.online_pedidos * 1000) / f.visitas) / 10 : 0;
+
+    doc.ensure(24 + 70 + 120);
+    doc.section('Aquisição — o site', { aside: 'visitas = sessões que viram o cardápio' });
+    doc.cards(
+      [
+        ['Visitas ao site', pdfInt(f.visitas), visitsChange === null ? `${pdfInt(f.sessoes)} sessões no total` : `${signedPct(visitsChange)} face a ${info.previous}`],
+        ['Juntaram ao carrinho', pdfInt(f.carrinho), `${pct(f.carrinho, f.visitas)} das visitas`],
+        ['Pedidos do site', pdfInt(kpi.online_pedidos), `entregues · ${mt(kpi.online_total)}`],
+        ['Conversão', `${String(conversion).replace('.', ',')}%`, 'pedidos entregues por visita'],
+      ],
+      { accent: 0 },
+    );
+
+    const funnelRows: Row[] = [
+      ['Viram o cardápio', pdfInt(f.visitas), '100%', { text: '', bar: 1 }],
+      ['Juntaram ao carrinho', pdfInt(f.carrinho), pct(f.carrinho, f.visitas), { text: '', bar: ratio(f.carrinho, f.visitas) }],
+      ['Abriram o checkout', pdfInt(f.checkout), pct(f.checkout, f.visitas), { text: '', bar: ratio(f.checkout, f.visitas) }],
+      ['Escolheram o pagamento', pdfInt(f.pagamento), pct(f.pagamento, f.visitas), { text: '', bar: ratio(f.pagamento, f.visitas) }],
+      { cells: ['Pedido entregue', pdfInt(kpi.online_pedidos), pct(kpi.online_pedidos, f.visitas), { text: '', bar: ratio(kpi.online_pedidos, f.visitas) }], kind: 'strong' },
+    ];
+    doc.table({
+      title: 'Do cardápio ao pedido',
+      columns: [
+        { label: 'Etapa', width: 170 },
+        { label: 'Sessões', width: 70, align: 'right' },
+        { label: '% visitas', width: 70, align: 'right', muted: true },
+        { label: '', width: 0 },
+      ],
+      rows: funnelRows,
+      keep: true,
+      dense: true,
+    });
+    doc.caption(
+      `Quem volta mais tarde para pagar abre uma sessão nova, por isso as etapas podem não descer sempre. "Pedido entregue" conta pedidos, um por pedido, e não compras por sessão.`,
+    );
+
+    const visitsMax = Math.max(1, ...top.map((line) => line.visitas));
+    doc.table({
+      title: 'De onde vêm os clientes do site',
+      aside: `comparação: ${info.previous}`,
+      columns: [
+        { label: 'Origem', width: 0 },
+        { label: 'Visitas', width: 54, align: 'right' },
+        { label: 'vs ant.', width: 48, align: 'right', muted: true },
+        { label: 'Carrinho', width: 54, align: 'right' },
+        { label: 'Pedidos', width: 54, align: 'right' },
+        { label: 'MT', width: 66, align: 'right' },
+        { label: 'Novos', width: 46, align: 'right' },
+        { label: '', width: 70 },
+      ],
+      rows: top.map((line): Row => {
+        const cells = [
+          line.label,
+          line.key === 'unknown' ? '—' : pdfInt(line.visitas),
+          line.key === 'unknown' ? '' : signedPct(change(line.visitas, line.visitasAntes)),
+          line.key === 'unknown' ? '—' : pdfInt(line.carrinho),
+          pdfInt(line.pedidos),
+          num(line.t),
+          pdfInt(line.novos),
+          { text: '', bar: line.key === 'unknown' ? 0 : ratio(line.visitas, visitsMax) },
+        ];
+        return line.key === 'unknown' ? { cells, kind: 'total' } : cells;
+      }),
+      keep: true,
+      dense: true,
+    });
+    const leader = top.find((line) => line.key !== 'unknown');
+    doc.caption(
+      (leader ? `${leader.label} traz ${pct(leader.visitas, f.visitas)} das visitas. ` : '') +
+        (allOrders
+          ? `A origem é conhecida em ${pdfInt(knownOrders)} dos ${pdfInt(allOrders)} pedidos do site (${pct(knownOrders, allOrders)}): é a última campanha ou rede de onde o cliente veio. `
+          : '') +
+        `"Novos" = clientes cuja primeira compra de sempre foi esse pedido do site.`,
+    );
+
+    // ── Google: a pesquisa e o perfil da loja ───────────────────────────
+    const google = lines.filter((line) => line.key === 'google' || line.key === 'google_ads');
+    const gVisits = google.reduce((sum, line) => sum + line.visitas, 0);
+    const gBefore = google.reduce((sum, line) => sum + line.visitasAntes, 0);
+    const gOrders = google.reduce((sum, line) => sum + line.pedidos, 0);
+    const gCents = google.reduce((sum, line) => sum + line.t, 0);
+    const gNew = google.reduce((sum, line) => sum + line.novos, 0);
+    const profiles = googleProfiles(acquisition, extras.googleLive).filter((profile) => profile.linked);
+    const withRating = profiles.filter((profile) => profile.rating !== null || profile.reviews !== null);
+    doc.ensure(24 + 70 + 60);
+    doc.section('Google');
+    const cards: Array<[string, string, string?]> = [
+      ['Visitas pelo Google', pdfInt(gVisits), gBefore ? `${signedPct(change(gVisits, gBefore))} face a ${info.previous}` : `${pct(gVisits, f.visitas)} das visitas do site`],
+      ['Pedidos pelo Google', pdfInt(gOrders), gOrders ? `${mt(gCents)} · origem conhecida` : 'com origem registada'],
+      ['Clientes novos', pdfInt(gNew), 'primeira compra vinda do Google'],
+    ];
+    for (const profile of withRating.slice(0, 2)) {
+      const stars = profile.rating === null ? '—' : `${profile.rating.toFixed(1).replace('.', ',')} ★`;
+      const reviewsDelta = profile.reviews !== null && profile.prevReviews !== null ? profile.reviews - profile.prevReviews : null;
+      const hint = [
+        profile.reviews !== null ? `${pdfInt(profile.reviews)} avaliações` : null,
+        reviewsDelta !== null ? `${reviewsDelta >= 0 ? '+' : ''}${reviewsDelta} no mês` : null,
+        profile.readToday ? 'lido hoje' : null,
+      ].filter(Boolean).join(' · ');
+      cards.push([withRating.length > 1 || report.store_name === null ? `Nota no Google · ${profile.storeName}` : 'Nota no Google', stars, hint]);
+    }
+    doc.cards(cards.slice(0, 4), { accent: null });
+    doc.caption(
+      `Visitas pelo Google = quem chegou ao site a partir da pesquisa ou do Maps do Google.` +
+        (withRating.length
+          ? ' A nota e as avaliações vêm do perfil da loja no Google.'
+          : ''),
+    );
+  }
 
   // ── clientes ───────────────────────────────────────────────────────────
   const since = c.base_desde ? `desde ${monthInfo(`${c.base_desde.slice(0, 7)}-01`).name.toLowerCase()} de ${c.base_desde.slice(0, 4)}` : '';

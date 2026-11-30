@@ -491,7 +491,14 @@ export function decodeTouch(raw: string | null | undefined): Touch | null {
   }
 }
 
-/** Le um cookie de um cabecalho `Cookie` bruto, sem rebentar com lixo. */
+/**
+ * Le um cookie de um cabecalho `Cookie` bruto, sem rebentar com lixo.
+ *
+ * Devolve o valor descodificado uma vez, como `req.cookies.get` do Next: o
+ * Next codifica ao gravar (`res.cookies.set`), por isso os toques chegam como
+ * `%257B…`. Sem esta descodificação, `decodeTouch` via JSON inválido e a
+ * origem de todos os pedidos do site ficava por gravar (1143).
+ */
 export function readCookie(header: string | null | undefined, name: string): string | null {
   if (!header) return null;
   for (const part of header.split(';')) {
@@ -499,7 +506,12 @@ export function readCookie(header: string | null | undefined, name: string): str
     if (idx === -1) continue;
     if (part.slice(0, idx).trim() !== name) continue;
     const value = part.slice(idx + 1).trim();
-    return value || null;
+    if (!value) return null;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
   }
   return null;
 }

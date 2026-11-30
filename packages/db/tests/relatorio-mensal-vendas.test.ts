@@ -164,11 +164,19 @@ beforeAll(async () => {
   await createOrder({ createdAt: "2020-06-07T18:00:00Z", totalCents: 25_000, status: "delivered", channel: "pickup", method: "mpesa", phone: phoneOld, paymentRow: false });
   // Junho, site cancelado: não é venda nem pagamento.
   await createOrder({ createdAt: "2020-06-08T18:00:00Z", totalCents: 30_000, status: "cancelled", channel: "pickup", method: "mpesa", paymentRow: false });
+
+  // O pedido do site de 6 de Junho veio do Instagram (1143).
+  const { data: sitePhone } = await admin.from("orders").select("id").eq("order_number", `REL-${suffix}-4`).single();
+  const { error: attrError } = await admin.from("order_attribution").insert({
+    order_id: sitePhone!.id, store_id: maputoStoreId, channel: "organic_social", source: "instagram", medium: "social",
+  });
+  if (attrError) throw new Error(`Setup relatório: origem — ${attrError.message}`);
 });
 
 afterAll(async () => {
   if (!admin) return;
   if (orderIds.length > 0) {
+    await admin.from("order_attribution").delete().in("order_id", orderIds);
     await admin.from("event_log").delete().in("order_id", orderIds);
     await admin.from("order_items").delete().in("order_id", orderIds);
     await admin.from("payments").delete().in("order_id", orderIds);
@@ -253,5 +261,36 @@ describe("get_monthly_sales_report — o mês da loja", () => {
     expect((data as Report).kpi.pedidos).toBeGreaterThanOrEqual(3);
     const fromAnon = await anon.rpc("get_monthly_sales_report", { p_month: "2020-06-01", p_store_id: maputoStoreId });
     expect(fromAnon.error).not.toBeNull();
+  });
+});
+
+describe("get_monthly_acquisition_report — de onde vêm os clientes do site (1143)", () => {
+  type Acq = {
+    month: string;
+    funil: { visitas: number };
+    pedidos: Array<{ channel: string | null; source: string | null; n: number; t: number }>;
+    novos: Array<{ channel: string | null; source: string | null; n: number }>;
+    google: Array<{ store_id: string; place_id: string | null }>;
+  };
+
+  it("pedidos do site entregues por origem, um por pedido; sem origem à parte", async () => {
+    const { data, error } = await owner.rpc("get_monthly_acquisition_report", { p_month: "2020-06-10", p_store_id: maputoStoreId });
+    expect(error).toBeNull();
+    const acq = data as Acq;
+    expect(acq.month).toBe("2020-06-01");
+    const instagram = acq.pedidos.find((row) => row.source === "instagram");
+    expect(instagram).toMatchObject({ n: 1, t: 60_000 });
+    const unknown = acq.pedidos.find((row) => row.source === null);
+    expect(unknown).toMatchObject({ n: 1, t: 25_000 });
+    // O cliente novo de Junho estreou-se no balcão: não conta como novo do site.
+    expect(acq.novos.find((row) => row.source === "instagram")).toBeUndefined();
+    expect(acq.google.map((row) => row.store_id)).toEqual([maputoStoreId]);
+  });
+
+  it("mesma porta do relatório: gerente só a sua loja, anónimo nada", async () => {
+    expect((await maputoManager.rpc("get_monthly_acquisition_report", { p_month: "2020-06-01", p_store_id: maputoStoreId })).error).toBeNull();
+    expect((await matolaManager.rpc("get_monthly_acquisition_report", { p_month: "2020-06-01", p_store_id: maputoStoreId })).error).not.toBeNull();
+    expect((await maputoManager.rpc("get_monthly_acquisition_report", { p_month: "2020-06-01", p_store_id: null })).error).not.toBeNull();
+    expect((await anon.rpc("get_monthly_acquisition_report", { p_month: "2020-06-01", p_store_id: maputoStoreId })).error).not.toBeNull();
   });
 });

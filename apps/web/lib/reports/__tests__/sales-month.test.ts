@@ -14,6 +14,7 @@ import {
   type SalesMonth,
 } from '../sales-month';
 import { buildSalesMonthPdf } from '../sales-month-pdf';
+import { acquisition } from './fixtures/acquisition';
 
 const brand = { name: 'Casa Teste', legalName: 'Casa Teste, Lda', nuit: '400000000', accent: '#e5a93c' };
 
@@ -140,6 +141,17 @@ describe('relatório mensal — o PDF', () => {
     expect(pdf.getTitle()).toContain('Novembro de 2026');
     expect(pdf.getTitle()).toContain('Maputo');
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(2);
+  });
+
+  it('com aquisição: a secção do site e do Google entra; estragada, sai sem ela', async () => {
+    const at = { generatedAt: new Date('2026-12-02T09:00:00Z') };
+    const plain = await PDFDocument.load(await buildSalesMonthPdf(november(), brand, at));
+    const withAcq = await buildSalesMonthPdf(november(), brand, at, { acquisition, googleLive: [{ storeId: 's1', rating: 4.6, reviewCount: 200 }] });
+    expect((await PDFDocument.load(withAcq)).getPageCount()).toBeGreaterThanOrEqual(plain.getPageCount());
+    const text = Buffer.from(withAcq).toString('latin1');
+    expect(text.length).toBeGreaterThan(0);
+    const broken = await buildSalesMonthPdf(november(), brand, at, { acquisition: { month: 'x' } });
+    expect((await PDFDocument.load(broken)).getPageCount()).toBe(plain.getPageCount());
   });
 
   it('mês sem vendas: uma página que o diz', async () => {
