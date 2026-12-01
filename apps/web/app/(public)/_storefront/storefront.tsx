@@ -19,6 +19,7 @@ import { CartDrawer, StoreSwitchDialog } from './cart-drawer';
 import { ExtrasSheet } from './extras-sheet';
 import { CartIcon, MenuIcon, OrdersIcon, StoreIcon } from './icons';
 import { MenuBanners } from './menu-banners';
+import { SeasonalFeature } from './seasonal-feature';
 import { OrdersNewsDialog } from './orders-news';
 import { Footer, Hero, Marquee, Story } from './sections';
 import type { CartView, MenuItem, MenuPayload, MenuVariant } from './types';
@@ -63,6 +64,9 @@ export function Storefront({
     // O cardápio muda quando o dono mexe no stock: 60 s é o suficiente para o
     // esgotado aparecer sem martelar o servidor.
     staleTime: 60_000,
+    refetchInterval: (query) => query.state.data?.categories.some((category) =>
+      category.items.some((item) => item.seasonal),
+    ) ? 30_000 : false,
   });
 
   const categories = useMemo(() => data?.categories ?? [], [data]);
@@ -178,6 +182,7 @@ export function Storefront({
 
   const handleAdd = useCallback(
     (item: MenuItem, variant: MenuVariant | null) => {
+      if (item.available === false || item.seasonal?.state === 'upcoming' || variant?.available === false) return;
       if ((item.addons ?? []).length > 0) setCustomizing({ item, variant });
       else addToCart(item, variant);
     },
@@ -311,6 +316,9 @@ export function Storefront({
 
       <Hero store={store} cartCount={count} onCartOpen={() => setCartOpen(true)} />
       <Marquee />
+      {flatItems.filter(item => item.seasonal).map(item => (
+        <SeasonalFeature key={item.id} item={item} acceptingOrders={acceptingOrders} onAdd={(variant) => handleAdd(item, variant)} />
+      ))}
 
       <MenuBanners
         categories={categories}
