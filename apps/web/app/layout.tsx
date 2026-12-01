@@ -1,17 +1,13 @@
 import type { CSSProperties } from 'react';
 import type { Metadata } from 'next';
-import { DM_Sans, Bebas_Neue } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import { Providers } from './providers';
 import { BrandProvider } from '@/lib/brand/context';
 import { getBrand } from '@/lib/brand/server';
 
-const dmSans = DM_Sans({ subsets: ['latin'], variable: '--font-body' });
-const bebasNeue = Bebas_Neue({
-  weight: '400',
-  subsets: ['latin'],
-  variable: '--font-display',
-});
+const dmSans = localFont({ src: './fonts/dm-sans.woff2', weight: '400 700', variable: '--font-body' });
+const bebasNeue = localFont({ src: './fonts/bebas.woff2', variable: '--font-display' });
 
 // Páginas sem dados próprios (login, checkout, POS, painel) são geradas no
 // build e ficavam com a marca desse momento até ao deploy seguinte — sem o

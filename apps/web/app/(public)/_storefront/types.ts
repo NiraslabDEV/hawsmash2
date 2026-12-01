@@ -26,6 +26,10 @@ export interface MenuAddon {
 }
 
 export interface MenuItem {
+  seasonal?: {
+    title: string; badge: string; includes: string; startsAt: string; endsAt: string;
+    state: 'upcoming' | 'live';
+  };
   id: string;
   name: string;
   description: string | null;
