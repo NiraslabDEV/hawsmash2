@@ -99,7 +99,7 @@ function PriceChip({
             onClick={onAdd}
           >
             <CartIcon size={14} />
-            Adicionar
+            {item.seasonal?.state === 'upcoming' ? 'Em breve' : 'Adicionar'}
           </button>
         )}
       </div>
@@ -130,12 +130,12 @@ function Banner({
   onInc: (item: MenuItem, variant: MenuVariant | null) => void;
 }) {
   const variants = (item.variants ?? []).filter((v) => v.available !== false);
-  const [chosen, setChosen] = useState<MenuVariant | null>(() => defaultVariant(item));
-  const active = variants.length ? (chosen ?? variants[0]) : null;
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const active = variants.find((variant) => variant.id === chosenId) ?? defaultVariant(item);
 
   // Foto do sabor escolhido (bebidas do 1.0: cada sabor tem a sua lata).
   const photo = active?.photo_url ?? item.photo_url;
-  const soldOut = item.available === false;
+  const soldOut = item.available === false || (Boolean(item.variants?.length) && !active);
 
   return (
     <article className={`hs-banner ${index % 2 === 0 ? 'is-orange' : 'is-dark'}`}>
@@ -167,7 +167,7 @@ function Banner({
           item={item}
           variants={variants}
           active={active}
-          onPick={setChosen}
+          onPick={(variant) => setChosenId(variant.id)}
           qty={qtyFor(item, active)}
           disabled={!acceptingOrders || soldOut}
           onAdd={() => onAdd(item, active)}

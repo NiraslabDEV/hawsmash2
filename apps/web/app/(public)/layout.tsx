@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Metadata } from 'next';
-import { Plus_Jakarta_Sans, Anton, Bebas_Neue, DM_Sans } from 'next/font/google';
+import localFont from 'next/font/local';
 
 import { getBrand } from '@/lib/brand/server';
 import { AgentTools } from './agent-tools';
@@ -38,14 +38,10 @@ export async function generateMetadata(): Promise<Metadata> {
 
 // Fontes da montra. Continuam a ser escolhidas no build (o `next/font` exige
 // nomes estáticos); o que a marca controla é a paleta e o texto.
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
-  display: 'swap',
-});
-const anton = Anton({ subsets: ['latin'], weight: ['400'], display: 'swap' });
-const dmSans = DM_Sans({ subsets: ['latin'], weight: ['400', '500', '700'], display: 'swap' });
-const bebas = Bebas_Neue({ subsets: ['latin'], weight: ['400'], display: 'swap' });
+const jakarta = localFont({ src: '../fonts/jakarta.woff2', weight: '400 800', display: 'swap' });
+const anton = localFont({ src: '../fonts/anton.woff2', display: 'swap' });
+const dmSans = localFont({ src: '../fonts/dm-sans.woff2', weight: '400 700', display: 'swap' });
+const bebas = localFont({ src: '../fonts/bebas.woff2', display: 'swap' });
 
 export default async function PublicLayout({ children }: { children: ReactNode }) {
   const brand = await getBrand();
