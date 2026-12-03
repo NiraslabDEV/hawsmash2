@@ -434,10 +434,14 @@ Falta: passar os terminais para `hawsmash.com/pos`.
   Macon Smash; **1 queijo** no Macon e no Chicken Smash; **Chicken**: Single 1 frango, Double 2;
   **Brigadeiros/Natas**: o número da variante; **bebidas**: 1 por venda, um item por variante; extra
   **Brisket** do burger tira 1 porção. Tudo com custo 0 onde não havia número.
-- Falta do cliente: macon por Macon Smash; Haw Dog; Hawsteak Ciabatta; cada pizza (massa, queijo,
-  macon, brisket, atum); Smash do mês; Batata Frita e Joe's Chips; café; quantidade de cada extra
-  (Macon 50 e 100 MT, Brisket 150 MT, Queijo, Atum, Azeitonas, Jalapeños); custos de queijo, macon,
-  brisket, pão, frango e bebidas; **contagem inicial por loja** (ou fazem-na na Contagem geral).
+- Recebido (3 Dez, 1146): contagem de abertura de **Maputo** — Haw 123, Wagyu 166, Angus 37, Pães 76,
+  Lombo 11, Ciabata 28, Massas 16, Queijo 18, Frango 103, Batatas 41, Wagyu dog 4, Haw dog 16, Pão haw
+  dog 18, Atum 4, Flamingo 3 pacotes. Carregada menos o que se vendeu desde a abertura do caixa. Fichas
+  novas: Haw Dog, Hawsteak Ciabatta (1 lombo + 1 ciabatta), pizzas (1 massa), Batata Frita, Smash do mês.
+- Falta do cliente: confirmar as unidades (queijo em **fatias**? batata em **porções**? 1 lombo por
+  sandwich?); atum por pizza; o que é o Flamingo e onde sai; macon por Macon Smash; o queijo das pizzas;
+  a bebida do combo do Smash do mês; Joe's Chips; café; quantidade de cada extra; se querem contar
+  Macon, Brisket, Brigadeiros e Natas (não vieram na lista); custos; **contagem da Matola** e as bebidas.
 - Sem a resposta: os produtos sem ficha vendem sem tirar nada do estoque (aparecem com "Sem ficha" na
   aba Ficha técnica) e o CMV mostra "custo por preencher". Nada pára a venda.
 - Onde está: `supabase/migrations/20261203120100_1145_estoque_e_fichas_desta_instalacao.sql` ·
