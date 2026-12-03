@@ -8,9 +8,10 @@
  * e a venda desconta por ela. Não há outro saldo: o antigo "estoque por
  * produto" e o "Controlar estoque" do Cardápio foram retirados.
  *
- *   · Estoque         — cartões com foto: tocar, ver, dar entrada, contar
+ *   · Estoque         — cartões com foto: tocar, ver o histórico, ajustar um
+ *   · Entrada         — chegou mercadoria: cartões + teclado, soma tudo de uma vez (1148)
+ *   · Contagem        — a loja inteira: cartões + teclado, o número passa a ser o que há
  *   · Ficha técnica   — cartões de produto: tocar e montar o que gasta
- *   · Contagem geral  — a loja inteira de uma vez (abertura, fim do mês)
  *   · Custos (CMV)    — margem real pelo custo gravado na venda
  */
 
@@ -20,17 +21,18 @@ import { createClient } from '@/utils/supabase/client';
 import type { Addon, Product, RecipeLine, StockItem, Variant } from '@/lib/estoque/model';
 
 import CmvSection from './cmv-section';
-import ContagemGeral from './contagem-geral';
 import EstoqueCartoes from './estoque-cartoes';
 import FichaCartoes from './ficha-cartoes';
+import LancarCartoes from './lancar-cartoes';
 import { Aviso } from './ui';
 
-type Aba = 'estoque' | 'ficha' | 'contagem' | 'cmv';
+type Aba = 'estoque' | 'entrada' | 'contagem' | 'ficha' | 'cmv';
 
 const ABAS: [Aba, string][] = [
   ['estoque', 'Estoque'],
+  ['entrada', 'Entrada'],
+  ['contagem', 'Contagem'],
   ['ficha', 'Ficha técnica'],
-  ['contagem', 'Contagem geral'],
   ['cmv', 'Custos (CMV)'],
 ];
 
@@ -72,7 +74,7 @@ export default function EstoquePage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const pedida = params.get('aba');
-    if (pedida === 'ficha' || pedida === 'contagem' || pedida === 'cmv' || pedida === 'estoque') setAba(pedida);
+    if (ABAS.some(([valor]) => valor === pedida)) setAba(pedida as Aba);
     const produto = params.get('produto');
     if (produto) {
       setAba('ficha');
@@ -255,7 +257,14 @@ export default function EstoquePage() {
           {aba === 'ficha' && (
             <FichaCartoes dados={dados} aberto={produtoAberto} setAberto={setProdutoAberto} />
           )}
-          {aba === 'contagem' && <ContagemGeral dados={dados} />}
+          {(aba === 'entrada' || aba === 'contagem') && (
+            <LancarCartoes
+              key={`${aba}-${dados.storeId}`}
+              dados={dados}
+              modo={aba}
+              onContar={() => setAba('contagem')}
+            />
+          )}
           {aba === 'cmv' && <CmvSection storeId={dados.storeId} />}
         </>
       )}

@@ -182,6 +182,7 @@ que cada venda tira. Bebida e sobremesa contam 1 por venda. Não há saldo por p
 Baixa transaccional na confirmação, reposição na anulação e custo histórico em centavos. Sem estoque a venda
 **passa** e o saldo fica negativo (regra 1); site e WhatsApp escondem o que não se faz, o POS avisa e vende.
 Contagem do turno (1147): o caixa conta às cegas na abertura e no fecho; o e-mail do fecho diz o que não bate.
+Entrada e contagem no painel (1148): cartões com foto e teclado, como no caixa; uma entrega inteira entra num só guardar, sem somar duas vezes.
 [Estoque, custos e contagens](docs/modulos/estoque.md).
 
 ---

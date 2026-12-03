@@ -442,9 +442,10 @@ Falta: passar os terminais para `hawsmash.com/pos`.
   pizza** (1 por pizza) — o único queijo controlado, o cheddar dos burgers não se conta; batata em
   **saquinhos**; **1 porção de lombo** no Hawsteak; atum em **latas**, 1 na Pizza Atum; **cada extra
   tira 1** do seu item; o Smash do mês leva **1 porção de parmesão**; **não se contam** Macon, Brisket,
-  Brigadeiros, Natas, Joe's Chips nem café.
-- Falta do cliente: o que é o **Flamingo** e onde sai; a bebida do combo do Smash do mês ("refri");
-  os **custos** de cada item; a **contagem da Matola**; as **bebidas** (o dono vai levantar).
+  Brigadeiros, Natas, Joe's Chips nem café. O combo do Smash do mês leva uma **garrafinha de Coca-Cola
+  normal**.
+- Falta do cliente: o que é o **Flamingo** e onde sai; os **custos** de cada item; a **contagem da
+  Matola**; as **bebidas** (o dono vai levantar).
 - Sem a resposta: os produtos sem ficha vendem sem tirar nada do estoque (aparecem com "Sem ficha" na
   aba Ficha técnica) e o CMV mostra "custo por preencher". Nada pára a venda.
 - Contagem do turno (1147): o caixa conta na abertura e no fecho e o saldo passa a ser o contado; um

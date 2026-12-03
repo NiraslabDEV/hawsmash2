@@ -4,8 +4,8 @@
 de brioche, a lata de Coca-Cola Zero. A **ficha técnica** diz quanto cada produto, variante e extra gasta, e a
 venda desconta por ela. Não há outro saldo: o antigo "estoque por produto" (`store_items.track_stock/stock_qty`)
 e o "Controlar estoque" do Cardápio foram retirados, porque dois saldos para a mesma coisa acabavam sempre por
-discordar. `/estoque` tem quatro abas: **Estoque** (cartões com foto), **Ficha técnica**, **Contagem geral** e
-**Custos (CMV)**.
+discordar. `/estoque` tem cinco abas: **Estoque** (cartões com foto), **Entrada**, **Contagem**, **Ficha técnica**
+e **Custos (CMV)**.
 
 ## As regras
 
@@ -54,6 +54,7 @@ produto mas **não** a do extra. Raro, e a contagem seguinte corrige. Registado 
 | Ver o estoque da loja | `list_store_ingredients`, `list_ingredient_movements` |
 | Entrada, perda, ajuste | `adjust_store_ingredient` (`receive`, `waste`, `manual`, `count`) |
 | Contar (um ou a loja inteira) | `count_store_ingredients` — liga o controlo, corrige negativos, tudo-ou-nada |
+| Entrada de mercadoria em lote (1148) | `receive_store_ingredients` — soma, tudo-ou-nada, idempotente por `p_request_id`, guarda a entrega em `stock_receipts` |
 | Aviso de "a acabar" | `set_ingredient_tracking` |
 | Item: nome, custo, unidade | `save_ingredient` (dono) |
 | Item: foto e grupo | `set_ingredient_details` (dono) |
@@ -67,9 +68,9 @@ produto mas **não** a do extra. Raro, e a contagem seguinte corrige. Registado 
 Ecrãs: [page.tsx](../../apps/web/app/(admin)/estoque/page.tsx) carrega tudo e reparte pelas abas
 [estoque-cartoes.tsx](../../apps/web/app/(admin)/estoque/estoque-cartoes.tsx),
 [ficha-cartoes.tsx](../../apps/web/app/(admin)/estoque/ficha-cartoes.tsx),
-[contagem-geral.tsx](../../apps/web/app/(admin)/estoque/contagem-geral.tsx) e
+[lancar-cartoes.tsx](../../apps/web/app/(admin)/estoque/lancar-cartoes.tsx) (Entrada e Contagem) e
 [cmv-section.tsx](../../apps/web/app/(admin)/estoque/cmv-section.tsx). As regras que se testam sem browser vivem em
-[lib/estoque/model.ts](../../apps/web/lib/estoque/model.ts). O modal do Cardápio mostra a ficha do produto e
+[lib/estoque/model.ts](../../apps/web/lib/estoque/model.ts) e [lib/estoque/lancar.ts](../../apps/web/lib/estoque/lancar.ts). O modal do Cardápio mostra a ficha do produto e
 liga para `/estoque?aba=ficha&produto=<id>`.
 
 ## Contagem do turno (1147)
@@ -93,6 +94,24 @@ Quem está no caixa conta o estoque na abertura e no fecho do turno, no POS, em 
 
 Regras sem ecrã em [lib/estoque/turno.ts](../../apps/web/lib/estoque/turno.ts); evento `stock.shift_counted`.
 
+## Entrada e contagem no painel (1148)
+
+Pedido do dono (3 Dez): no painel, lançar como se conta no caixa. As abas **Entrada** e **Contagem** usam o mesmo
+ecrã ([lancar-cartoes.tsx](../../apps/web/app/(admin)/estoque/lancar-cartoes.tsx)): cartões com foto por grupo,
+procura, e o teclado ao lado (no telemóvel sobe do fundo ao tocar no cartão). "OK · seguinte" passa ao próximo
+cartão por preencher; o teclado físico também serve (algarismos, Enter, Backspace). Dono e gerente da loja.
+
+- **Entrada.** O número **soma** ao que há; atalhos +1/+5/+10/+20/+50. Uma entrega inteira (carne, pão, queijo) num
+  só "Guardar", com nota opcional (fornecedor). `receive_store_ingredients`: tudo ou nada, movimento `receive` por
+  item ("Entrada · <nota>"), a entrega em `stock_receipts`, evento `stock.received`. O mesmo pedido repetido
+  (duplo toque, rede que cai) devolve a mesma entrada sem somar outra vez. Só itens já contados: somar a um número
+  que nunca foi contado não diz nada — o ecrã diz quantos faltam contar e leva à Contagem.
+- **Contagem.** O número **passa a ser** o que há (`count_store_ingredients`, como antes): o cartão mostra o que o
+  sistema diz e a diferença; um item nunca contado passa a ser controlado; o que fica em branco não mexe. Mantém o
+  "Copiar lista para o WhatsApp".
+
+A aba Estoque continua a abrir um item sozinho (histórico, entrada, perda, contagem de um só).
+
 ## Auditoria, falhas e limites
 
 Eventos: `ingredient.low`, `ingredient.out` (uma vez, ao cruzar o zero), `ingredient.adjusted`,
@@ -106,7 +125,7 @@ registado e a contagem resolve. Custo por preencher aparece como tal, sem margem
 
 ## Testes, decisões e pendências
 
-Suites de BD: [estoque-unico](../../packages/db/tests/estoque-unico.test.ts) (1144: negativo, extras, contagem, 1 por venda, menu), [contagem-turno](../../packages/db/tests/contagem-turno.test.ts) (1147: às cegas, conferir, idempotência, lojas e perfis, relatório do turno), [recipes](../../packages/db/tests/recipes.test.ts), [stock-v2](../../packages/db/tests/stock-v2.test.ts), [item-availability](../../packages/db/tests/item-availability.test.ts) e [mesas](../../packages/db/tests/mesas.test.ts). Ecrã: [model.test.ts](../../apps/web/lib/estoque/__tests__/model.test.ts), [turno.test.ts](../../apps/web/lib/estoque/__tests__/turno.test.ts) e [estoque.spec.ts](../../e2e/estoque.spec.ts); POS: [menu-availability.test.ts](../../apps/web/lib/pos/__tests__/menu-availability.test.ts).
+Suites de BD: [estoque-unico](../../packages/db/tests/estoque-unico.test.ts) (1144: negativo, extras, contagem, 1 por venda, menu), [contagem-turno](../../packages/db/tests/contagem-turno.test.ts) (1147: às cegas, conferir, idempotência, lojas e perfis, relatório do turno), [entrada-mercadoria](../../packages/db/tests/entrada-mercadoria.test.ts) (1148: tudo ou nada, perfis e lojas, soma com rasto, repetir não soma), [recipes](../../packages/db/tests/recipes.test.ts), [stock-v2](../../packages/db/tests/stock-v2.test.ts), [item-availability](../../packages/db/tests/item-availability.test.ts) e [mesas](../../packages/db/tests/mesas.test.ts). Ecrã: [model.test.ts](../../apps/web/lib/estoque/__tests__/model.test.ts), [turno.test.ts](../../apps/web/lib/estoque/__tests__/turno.test.ts), [lancar.test.ts](../../apps/web/lib/estoque/__tests__/lancar.test.ts) e [estoque.spec.ts](../../e2e/estoque.spec.ts); POS: [menu-availability.test.ts](../../apps/web/lib/pos/__tests__/menu-availability.test.ts).
 
 Dados desta instalação (pão, queijo, carne por variante, frango, sobremesas, bebidas, extra Brisket; "Bacon" sai, é Macon) vêm na [1145](../../supabase/migrations/20261203120100_1145_estoque_e_fichas_desta_instalacao.sql), guardada pela marca — não copiar para outra instalação. A [1146](../../supabase/migrations/20261203120200_1146_contagem_de_abertura_maputo.sql) junta os itens e fichas da contagem de 3 Dez com as respostas do dono (queijo de pizza em porções, atum em latas, batata em saquinhos, 1 por extra, cheddar e Macon por contar) e carrega o saldo de Maputo: contagem da abertura menos o que se vendeu depois, uma vez só. O que falta confirmar com o cliente está em B-020.
 

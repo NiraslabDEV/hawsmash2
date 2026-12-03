@@ -15,21 +15,22 @@
 --   · batata em saquinhos (um por porção); lombo em porções (1 no Hawsteak);
 --   · atum em latas: uma lata em cada pizza de atum;
 --   · cada extra tira 1 do seu item;
---   · o Smash do mês leva uma porção de parmesão;
+--   · o Smash do mês leva uma porção de parmesão; o combo, batata e uma
+--     garrafinha de Coca-Cola normal;
 --   · Macon, Brisket, Brigadeiros, Natas, Joe's Chips e café não se contam.
 --
 -- 1. Cria os itens que ainda não existiam.
 -- 2. Fichas: Haw Dog (salsicha da variante + pão), Hawsteak Ciabatta (lombo +
 --    ciabatta), cada pizza (massa + queijo de pizza), Pizza Atum (+ lata),
 --    Batata Frita (saquinho), Smash do mês (Angus + pão + parmesão; o combo
---    leva o saquinho de batata) e os extras (1 cada).
+--    leva o saquinho de batata e a garrafinha de Coca-Cola) e os extras (1 cada).
 -- 3. Saldo de Maputo = contagem − o que as vendas gastaram desde a abertura
 --    do caixa desse dia, calculado pelas fichas já completas. Funciona seja
 --    qual for o dia em que isto se aplica: tudo o que se vendeu depois da
 --    contagem é descontado. Corre uma vez só (marca em event_log).
 --
--- Fica por confirmar (B-020): o Flamingo e onde sai, a bebida do combo, os
--- custos, a contagem da Matola e as bebidas.
+-- Fica por confirmar (B-020): o Flamingo e onde sai, os custos, a contagem da
+-- Matola e as bebidas.
 
 do $$
 declare
@@ -55,6 +56,7 @@ declare
   v_macon uuid;
   v_brisket uuid;
   v_cheddar uuid;
+  v_coca uuid;
   v_row record;
   v_previous integer;
   v_qty integer;
@@ -86,6 +88,10 @@ begin
   select id into v_macon from public.ingredients where name ilike 'macon%' order by created_at limit 1;
   select id into v_brisket from public.ingredients where name = 'Brisket (porção)';
   select id into v_cheddar from public.ingredients where name = 'Queijo cheddar (fatia)';
+  -- A bebida do combo: o item da garrafinha normal (a 1145 cria um por sabor).
+  v_coca := private.ensure_stock_item(
+    'Coca-Cola Garrafinha · Normal', '/assets/storefront/bebidas/garrafinha-coca-normal.webp', 'Bebidas'
+  );
 
   -- -------------------------------------------------------------------------
   -- 2. Fichas
@@ -147,7 +153,7 @@ begin
   do nothing;
 
   -- Smash do mês: smash Angus num pão, com uma porção de parmesão; o combo
-  -- leva o saquinho de batata.
+  -- leva o saquinho de batata e uma garrafinha de Coca-Cola normal.
   insert into public.recipe_items (menu_item_id, variant_id, ingredient_id, qty)
   select mi.id, null, x.ingredient_id, 1
   from public.menu_items mi
@@ -159,10 +165,11 @@ begin
   do nothing;
 
   insert into public.recipe_items (menu_item_id, variant_id, ingredient_id, qty)
-  select mv.menu_item_id, mv.id, v_batata, 1
+  select mv.menu_item_id, mv.id, x.ingredient_id, 1
   from public.menu_item_variants mv
   join public.menu_items mi on mi.id = mv.menu_item_id
   join public.menu_categories mc on mc.id = mi.category_id
+  cross join (values (v_batata), (v_coca)) as x(ingredient_id)
   where mc.name ilike 'smash do m%'
     and mv.name ilike 'combo%'
   on conflict (menu_item_id, ingredient_id, coalesce(variant_id, '00000000-0000-0000-0000-000000000000'::uuid))
