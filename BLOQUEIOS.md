@@ -444,6 +444,9 @@ Falta: passar os terminais para `hawsmash.com/pos`.
   Macon, Brisket, Brigadeiros e Natas (não vieram na lista); custos; **contagem da Matola** e as bebidas.
 - Sem a resposta: os produtos sem ficha vendem sem tirar nada do estoque (aparecem com "Sem ficha" na
   aba Ficha técnica) e o CMV mostra "custo por preencher". Nada pára a venda.
+- Contagem do turno (1147): o caixa conta na abertura e no fecho e o saldo passa a ser o contado; um
+  número errado da 1146 (unidade trocada, entrega depois da contagem) corrige-se na primeira contagem.
+  A unidade certa continua a importar: a ficha tira por unidade.
 - Onde está: `supabase/migrations/20261203120100_1145_estoque_e_fichas_desta_instalacao.sql` ·
   `BLOQUEIO: B-020`. Corrige-se no painel, sem código: `/estoque` → Ficha técnica.
 - Também por confirmar (27/08): **Joe's Chips** a tamanho único a 75 MT. Preço muda-se no painel.
