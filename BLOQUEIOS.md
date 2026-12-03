@@ -438,10 +438,13 @@ Falta: passar os terminais para `hawsmash.com/pos`.
   Lombo 11, Ciabata 28, Massas 16, Queijo 18, Frango 103, Batatas 41, Wagyu dog 4, Haw dog 16, Pão haw
   dog 18, Atum 4, Flamingo 3 pacotes. Carregada menos o que se vendeu desde a abertura do caixa. Fichas
   novas: Haw Dog, Hawsteak Ciabatta (1 lombo + 1 ciabatta), pizzas (1 massa), Batata Frita, Smash do mês.
-- Falta do cliente: confirmar as unidades (queijo em **fatias**? batata em **porções**? 1 lombo por
-  sandwich?); atum por pizza; o que é o Flamingo e onde sai; macon por Macon Smash; o queijo das pizzas;
-  a bebida do combo do Smash do mês; Joe's Chips; café; quantidade de cada extra; se querem contar
-  Macon, Brisket, Brigadeiros e Natas (não vieram na lista); custos; **contagem da Matola** e as bebidas.
+- Respondido (3 Dez, já na 1146): a contagem é de **Maputo**; o "Queijo 18" são **porções de queijo de
+  pizza** (1 por pizza) — o único queijo controlado, o cheddar dos burgers não se conta; batata em
+  **saquinhos**; **1 porção de lombo** no Hawsteak; atum em **latas**, 1 na Pizza Atum; **cada extra
+  tira 1** do seu item; o Smash do mês leva **1 porção de parmesão**; **não se contam** Macon, Brisket,
+  Brigadeiros, Natas, Joe's Chips nem café.
+- Falta do cliente: o que é o **Flamingo** e onde sai; a bebida do combo do Smash do mês ("refri");
+  os **custos** de cada item; a **contagem da Matola**; as **bebidas** (o dono vai levantar).
 - Sem a resposta: os produtos sem ficha vendem sem tirar nada do estoque (aparecem com "Sem ficha" na
   aba Ficha técnica) e o CMV mostra "custo por preencher". Nada pára a venda.
 - Contagem do turno (1147): o caixa conta na abertura e no fecho e o saldo passa a ser o contado; um
