@@ -181,6 +181,7 @@ com `kind = 'fiscal'` (bridge nova). [Escritório](docs/modulos/escritorio.md).
 que cada venda tira. Bebida e sobremesa contam 1 por venda. Não há saldo por produto nem "Controlar estoque".
 Baixa transaccional na confirmação, reposição na anulação e custo histórico em centavos. Sem estoque a venda
 **passa** e o saldo fica negativo (regra 1); site e WhatsApp escondem o que não se faz, o POS avisa e vende.
+Contagem do turno (1147): o caixa conta às cegas na abertura e no fecho; o e-mail do fecho diz o que não bate.
 [Estoque, custos e contagens](docs/modulos/estoque.md).
 
 ---

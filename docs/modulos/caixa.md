@@ -14,6 +14,8 @@ As RPCs de caixa verificam autenticação, perfil `owner`/`manager`/`cashier` e 
 4. O operador conta fisicamente a gaveta. `close_cash_session(p_store,p_counted,p_reason)` calcula o esperado, compara a contagem e exige motivo quando a diferença supera `settings.cash_diff_tolerance_cents`.
 5. O servidor congela o relatório. Impressão, PDF e email são saídas desse relatório, não novos cálculos a partir dos preços de hoje.
 
+**Estoque no turno (1147).** Ao abrir o turno e antes de contar a gaveta no fecho, o POS abre a contagem do estoque em cartões (às cegas, com "Contar depois"). O e-mail do fecho junta a secção "Estoque do turno": esperado, contado e diferença por item. Regras em [estoque](estoque.md#contagem-do-turno-1147).
+
 O esperado é fundo inicial + vendas recebidas em dinheiro + reforços + troco inicial acrescentado − sangrias − despesas. M-Pesa, e-Mola e cartão aparecem separados: não são notas dentro da gaveta. Os montantes de pagamento, incluindo mistos e contas de mesa, vêm do livro de pagamentos. O período segue o último fecho aplicável; não é “desde a meia-noite UTC”. Datas são guardadas em UTC e apresentadas em `Africa/Maputo`.
 
 Fontes: [1007 caixa](../../supabase/migrations/20260819220000_1007_cash.sql), [dashboard](../../supabase/migrations/20260819222000_f5_cash_dashboard.sql), [artigos no fecho](../../supabase/migrations/20260926120000_1095_artigos_no_fecho.sql) e [adaptador POS](../../apps/web/lib/pos/caixa.ts).

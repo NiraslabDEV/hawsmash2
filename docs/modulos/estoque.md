@@ -62,6 +62,7 @@ produto mas **não** a do extra. Raro, e a contagem seguinte corrige. Registado 
 | Bebidas/sobremesas 1 por venda | `create_product_stock_items` (dono) |
 | Esgotar/restabelecer no balcão | `set_item_availability` |
 | Margem | `report_cmv` |
+| Contagem do turno no caixa (1147) | `list_shift_count_items`, `check_shift_count`, `record_shift_count`, `shift_stock_report` |
 
 Ecrãs: [page.tsx](../../apps/web/app/(admin)/estoque/page.tsx) carrega tudo e reparte pelas abas
 [estoque-cartoes.tsx](../../apps/web/app/(admin)/estoque/estoque-cartoes.tsx),
@@ -70,6 +71,27 @@ Ecrãs: [page.tsx](../../apps/web/app/(admin)/estoque/page.tsx) carrega tudo e r
 [cmv-section.tsx](../../apps/web/app/(admin)/estoque/cmv-section.tsx). As regras que se testam sem browser vivem em
 [lib/estoque/model.ts](../../apps/web/lib/estoque/model.ts). O modal do Cardápio mostra a ficha do produto e
 liga para `/estoque?aba=ficha&produto=<id>`.
+
+## Contagem do turno (1147)
+
+Quem está no caixa conta o estoque na abertura e no fecho do turno, no POS, em cartões com foto
+([contagem-turno.tsx](../../apps/web/app/(pos)/pos/contagem-turno.tsx)): toca no cartão, escreve o número no teclado,
+"OK" passa ao seguinte. Perfis: owner, manager e cashier da loja; a cozinha não conta.
+
+- **Às cegas.** O POS não mostra o número do sistema. Antes de guardar, `check_shift_count` diz quais cartões
+  não batem (não por quanto) para os contar outra vez; depois guarda-se como está.
+- **Guardar é dizer quanto há.** `record_shift_count` põe o saldo no contado, com movimento `count` ("Contagem de
+  abertura/fecho do turno"), e guarda a contagem em `stock_counts` com o sistema, o contado e a diferença de cada
+  item. Idempotente por `p_request_id`. Só conta itens já contados (`track`): ligar um item novo é do painel.
+- **Quando.** Ao abrir o turno, a folha abre sozinha, a menos que alguém tenha contado há menos de 30 minutos (a
+  troca de turno: quem saiu contou no fecho). Ao "Fechar turno", abre antes da gaveta, uma vez por turno. Há sempre
+  o botão "Contar estoque" e o "Contar depois" — a contagem nunca segura o caixa nem a venda (regra 1).
+- **O e-mail do fecho** ganha a secção "Estoque do turno" (`shift_stock_report`): por item, a abertura (deste turno
+  ou, sem ela, a última contagem antes de abrir), o vendido, o que entrou e se perdeu, o esperado, o contado e a
+  diferença — as diferenças primeiro, com a falta ao custo. Sem contagem de fecho, avisa e diz o que as vendas
+  tiraram. Falhar esta secção não impede o e-mail do dinheiro.
+
+Regras sem ecrã em [lib/estoque/turno.ts](../../apps/web/lib/estoque/turno.ts); evento `stock.shift_counted`.
 
 ## Auditoria, falhas e limites
 
@@ -84,7 +106,7 @@ registado e a contagem resolve. Custo por preencher aparece como tal, sem margem
 
 ## Testes, decisões e pendências
 
-Suites de BD: [estoque-unico](../../packages/db/tests/estoque-unico.test.ts) (1144: negativo, extras, contagem, 1 por venda, menu), [recipes](../../packages/db/tests/recipes.test.ts), [stock-v2](../../packages/db/tests/stock-v2.test.ts), [item-availability](../../packages/db/tests/item-availability.test.ts) e [mesas](../../packages/db/tests/mesas.test.ts). Ecrã: [model.test.ts](../../apps/web/lib/estoque/__tests__/model.test.ts) e [estoque.spec.ts](../../e2e/estoque.spec.ts); POS: [menu-availability.test.ts](../../apps/web/lib/pos/__tests__/menu-availability.test.ts).
+Suites de BD: [estoque-unico](../../packages/db/tests/estoque-unico.test.ts) (1144: negativo, extras, contagem, 1 por venda, menu), [contagem-turno](../../packages/db/tests/contagem-turno.test.ts) (1147: às cegas, conferir, idempotência, lojas e perfis, relatório do turno), [recipes](../../packages/db/tests/recipes.test.ts), [stock-v2](../../packages/db/tests/stock-v2.test.ts), [item-availability](../../packages/db/tests/item-availability.test.ts) e [mesas](../../packages/db/tests/mesas.test.ts). Ecrã: [model.test.ts](../../apps/web/lib/estoque/__tests__/model.test.ts), [turno.test.ts](../../apps/web/lib/estoque/__tests__/turno.test.ts) e [estoque.spec.ts](../../e2e/estoque.spec.ts); POS: [menu-availability.test.ts](../../apps/web/lib/pos/__tests__/menu-availability.test.ts).
 
 Dados desta instalação (pão, queijo, carne por variante, frango, sobremesas, bebidas, extra Brisket; "Bacon" sai, é Macon) vêm na [1145](../../supabase/migrations/20261203120100_1145_estoque_e_fichas_desta_instalacao.sql), guardada pela marca — não copiar para outra instalação. A [1146](../../supabase/migrations/20261203120200_1146_contagem_de_abertura_maputo.sql) junta os itens e fichas da contagem de 3 Dez e carrega o saldo de Maputo: contagem da abertura menos o que se vendeu depois, uma vez só. O que falta confirmar com o cliente está em B-020.
 

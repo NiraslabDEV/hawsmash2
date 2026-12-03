@@ -29,7 +29,17 @@ import {
   parseCashDayReport,
   type CashDayReport,
 } from '@/lib/cash/day';
+import {
+  manualCountKind,
+  parseShiftCountList,
+  shouldAskClosingCount,
+  shouldAskOpeningCount,
+  shiftCountStatus,
+  type ShiftCountKind,
+  type ShiftCountList,
+} from '@/lib/estoque/turno';
 import { CaixaHistorico, Reimprimir } from './caixa-historico';
+import { ContagemTurno } from './contagem-turno';
 import { PosIcon } from './pos-icons';
 import { TouchKeyboard } from './touch-keyboard';
 
@@ -161,6 +171,9 @@ export function CaixaTab({
   /** A chave do fecho do dia em curso: repetir o toque devolve o mesmo fecho. */
   const [dayRequest, setDayRequest] = useState<string | null>(null);
   const [lastDay, setLastDay] = useState<CashDayReport | null>(null);
+  /** O que se conta no estoque e se a abertura/fecho deste turno já foram contados (1147). */
+  const [contagens, setContagens] = useState<ShiftCountList | null>(null);
+  const [contagem, setContagem] = useState<{ kind: ShiftCountKind; sessionId: string | null } | null>(null);
 
   const session = store?.open_session ?? null;
   const modo: 'abrir' | 'dia' | Acao | null = !session
@@ -189,10 +202,19 @@ export function CaixaTab({
     [editDraft],
   );
 
+  /** A contagem do estoque é à parte: se falhar, o caixa abre e fecha na mesma. */
+  const loadContagens = useCallback(async (): Promise<ShiftCountList | null> => {
+    const { data, error } = await supabase.rpc('list_shift_count_items', { p_store_id: storeId });
+    const parsed = error ? null : parseShiftCountList(data);
+    if (parsed) setContagens(parsed);
+    return parsed;
+  }, [storeId, supabase]);
+
   const load = useCallback(async () => {
     const [{ data, error }, dayResult] = await Promise.all([
       supabase.rpc('get_cash_dashboard', { p_store: storeId }),
       supabase.rpc('get_cash_day', { p_store: storeId }),
+      loadContagens(),
     ]);
     setLoading(false);
     // O fecho do dia é à parte: se falhar, o turno continua a abrir e a fechar.
@@ -217,7 +239,7 @@ export function CaixaTab({
     // Uma venda abriu um turno a meio do fecho do dia: o fecho fica sem efeito,
     // em vez de voltar a aparecer quando esse turno fechar.
     if (parsed.open_session) setDayRequest(null);
-  }, [storeId, supabase]);
+  }, [loadContagens, storeId, supabase]);
 
   useEffect(() => {
     if (!online) return;
@@ -232,7 +254,16 @@ export function CaixaTab({
     setReasonMissing(false);
     setAcao({ kind, sessionId: session.id });
     // As mesas por pagar decidem se o fecho avança: lê-se agora, não há 30 s.
-    if (kind === 'fecho') void load();
+    if (kind === 'fecho') {
+      void load();
+      // Antes da gaveta, o estoque — uma vez por turno; "Contar depois" salta.
+      const sessionId = session.id;
+      void loadContagens().then((list) => {
+        if (list?.session_id === sessionId && shouldAskClosingCount(list)) {
+          setContagem({ kind: 'close', sessionId });
+        }
+      });
+    }
   }
 
   // Troca de turno: quem sai vai direito à contagem da gaveta — uma vez por
@@ -281,7 +312,7 @@ export function CaixaTab({
   const openSession = useCallback(async () => {
     if (busy) return;
     setBusy(true);
-    const { error } = await supabase.rpc('open_cash_session', {
+    const { data: openedId, error } = await supabase.rpc('open_cash_session', {
       p_store: storeId,
       p_float: current.amount,
     });
@@ -291,6 +322,12 @@ export function CaixaTab({
       void load();
       return;
     }
+    // Turno aberto: a contagem de abertura do estoque, se ninguém contou agora mesmo.
+    void loadContagens().then((list) => {
+      if (shouldAskOpeningCount(list)) {
+        setContagem({ kind: 'open', sessionId: typeof openedId === 'string' ? openedId : (list?.session_id ?? null) });
+      }
+    });
     setLastClose(null);
     setLastDay(null);
     setDraft(emptyDraft('abrir'));
@@ -298,7 +335,7 @@ export function CaixaTab({
     void load();
     onDiaMudou?.();
     if (troca === 'abrir') onTrocaConcluida?.();
-  }, [busy, current.amount, load, onDiaMudou, onTrocaConcluida, storeId, supabase, troca]);
+  }, [busy, current.amount, load, loadContagens, onDiaMudou, onTrocaConcluida, storeId, supabase, troca]);
 
   const addMovement = useCallback(async () => {
     if (busy || !movementReady(current.amount, current.reason)) return;
@@ -396,7 +433,7 @@ export function CaixaTab({
   // Num PC com teclado, os algarismos e o Enter também servem. O fecho do dia
   // fica de fora: um Enter perdido não fecha o dia.
   useEffect(() => {
-    if (!keyboardActive || reasonKeyboard || vista !== 'agora' || modo === null || modo === 'dia') return;
+    if (!keyboardActive || reasonKeyboard || contagem || vista !== 'agora' || modo === null || modo === 'dia') return;
     function onKey(event: KeyboardEvent) {
       const alvo = event.target as HTMLElement | null;
       if (alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA' || alvo.isContentEditable)) return;
@@ -409,7 +446,7 @@ export function CaixaTab({
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [keyboardActive, modo, press, reasonKeyboard, submit, vista]);
+  }, [contagem, keyboardActive, modo, press, reasonKeyboard, submit, vista]);
 
   const keypad = (
     <div className="grid grid-cols-3 gap-2">
@@ -445,6 +482,36 @@ export function CaixaTab({
       </span>
       <PosIcon name="pencil" size={18} className="shrink-0 text-ink-mute" />
     </button>
+  );
+
+  // O estoque do turno (1147): o estado da contagem e o botão para contar.
+  const contaEsteTurno = !!session && !!contagens && contagens.items.length > 0 && contagens.session_id === session.id;
+  const noFecho = modo === 'fecho';
+  const contado = noFecho ? contagens?.close_counted_at : (contagens?.open_counted_at ?? contagens?.close_counted_at);
+  const estoque = contaEsteTurno && session && contagens && (
+    <section className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-bg2 p-3">
+      <span className="min-w-0">
+        <span className="pos-eyebrow !block">Estoque</span>
+        <span className={`block text-sm font-semibold ${contado ? 'text-emerald-300' : 'text-amber-300'}`}>
+          {noFecho
+            ? contagens.close_counted_at
+              ? `Fecho contado às ${hora(contagens.close_counted_at)}`
+              : 'Conta o estoque antes de fechar'
+            : shiftCountStatus(contagens, hora)}
+        </span>
+      </span>
+      <button
+        type="button"
+        disabled={!online}
+        onClick={() =>
+          setContagem({ kind: noFecho ? 'close' : manualCountKind(contagens), sessionId: session.id })
+        }
+        className="pos-btn !min-h-12 shrink-0"
+      >
+        <PosIcon name="check" size={18} />
+        {noFecho && contagens.close_counted_at ? 'Contar outra vez' : 'Contar estoque'}
+      </button>
+    </section>
   );
 
   const cabecalho = (
@@ -660,6 +727,7 @@ export function CaixaTab({
               <PosIcon name="cash" size={22} />
               Sangria · reforço · despesa
             </button>
+            {estoque}
             {day && (
               <p className="text-sm text-ink-mute">
                 Troca de turno: fecha o teu turno e a pessoa seguinte abre o dela. O fecho do dia faz-se depois
@@ -711,6 +779,7 @@ export function CaixaTab({
           <>
             {/* Primeiro: não vale a pena contar a gaveta com uma mesa por pagar. */}
             {mesasPorFechar}
+            {estoque}
             <div className="pos-well !flex !min-h-20 !items-center !justify-between !px-5">
               <span className="text-sm font-semibold text-ink-mute">Contado na gaveta</span>
               <strong className={`pos-num text-4xl font-extrabold ${current.typed ? '' : 'text-ink-mute'}`}>
@@ -922,6 +991,28 @@ export function CaixaTab({
             editDraft(() => ({ reason: value }));
             setReasonMissing(false);
             setReasonKeyboard(false);
+          }}
+        />
+      )}
+
+      {contagem && (
+        <ContagemTurno
+          supabase={supabase}
+          storeId={storeId}
+          kind={contagem.kind}
+          sessionId={contagem.sessionId}
+          online={online}
+          onClose={(result) => {
+            setContagem(null);
+            if (result) {
+              setFeedback({
+                tone: 'ok',
+                text: `Estoque contado · ${result.counted} ${result.counted === 1 ? 'item' : 'itens'}${
+                  result.changed ? ` · ${result.changed} com diferença` : ' · tudo bateu'
+                }`,
+              });
+            }
+            void loadContagens();
           }}
         />
       )}
