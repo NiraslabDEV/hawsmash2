@@ -287,18 +287,31 @@ export default function FichaCartoes({
   );
 }
 
-/** "Dá para 7" ou "Dá para 3 a 7" (variantes) — só quando algum item da ficha é contado. */
-function daPara(dados: EstoqueDados, product: Product): { text: string; zero: boolean } | null {
-  const variantes = dados.variants.filter((variant) => variant.menu_item_id === product.id);
-  const ids = variantes.length > 0 ? variantes.map((variant) => variant.id) : [null];
-  const valores = ids
-    .map((id) => makeableUnits(product.id, id, dados.recipes, dados.items))
-    .filter((value): value is number => value !== null);
-  if (valores.length === 0) return null;
+type Capacidade = { text: string; tone: 'ok' | 'warn' | 'danger' };
+
+/**
+ * Quantas unidades a loja ainda faz com o que está contado. Com variantes que
+ * dão números diferentes, diz cada uma ("HAW 0 · WAGYU 20") — um intervalo
+ * "0 a 20" esconderia qual é a que acabou.
+ */
+function daPara(dados: EstoqueDados, product: Product): Capacidade | null {
+  const variantes = dados.variants
+    .filter((variant) => variant.menu_item_id === product.id)
+    .sort((a, b) => a.sort - b.sort);
+  const linhas = (variantes.length > 0 ? variantes : [null])
+    .map((variant) => ({
+      nome: variant?.name ?? null,
+      valor: makeableUnits(product.id, variant?.id ?? null, dados.recipes, dados.items),
+    }))
+    .filter((linha): linha is { nome: string | null; valor: number } => linha.valor !== null);
+  if (linhas.length === 0) return null;
+  const valores = linhas.map((linha) => linha.valor);
   const min = Math.min(...valores);
   const max = Math.max(...valores);
-  if (max === 0) return { text: 'Não dá para fazer', zero: true };
-  return { text: min === max ? `Dá para ${max}` : `Dá para ${min} a ${max}`, zero: min === 0 };
+  if (max === 0) return { text: 'Não dá para fazer', tone: 'danger' };
+  const tone = min === 0 ? 'warn' : 'ok';
+  if (min === max) return { text: `Dá para ${max}`, tone };
+  return { text: linhas.map((linha) => `${linha.nome} ${linha.valor}`).join(' · '), tone };
 }
 
 function CartaoProduto({
@@ -354,7 +367,11 @@ function CartaoProduto({
         {capacidade && (
           <span
             className={`mt-auto w-fit rounded-full px-2.5 py-1 text-[11px] font-black ${
-              capacidade.zero ? 'bg-[#7a2b2b]/50 text-[#ffb0b0]' : 'bg-[#16281c] text-[#a8e0b6]'
+              capacidade.tone === 'danger'
+                ? 'bg-[#7a2b2b]/50 text-[#ffb0b0]'
+                : capacidade.tone === 'warn'
+                  ? 'bg-[#e5a93c]/20 text-[#e5a93c]'
+                  : 'bg-[#16281c] text-[#a8e0b6]'
             }`}
           >
             {capacidade.text}

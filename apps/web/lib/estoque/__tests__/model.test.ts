@@ -117,6 +117,20 @@ describe('procura, grupos e resumo', () => {
     expect(groupNames([item({ group_name: null }), item({ group_name: 'Carnes' })])).toEqual(['Carnes', 'Outros']);
   });
 
+  it('o grupo com mais itens contados vem primeiro; empate mantém a ordem da BD', () => {
+    expect(
+      groupNames([
+        item({ group_name: 'Acompanhamentos', track: true }),
+        item({ group_name: 'Bebidas', track: false }),
+        item({ group_name: 'Bebidas', track: false }),
+        item({ group_name: 'Carnes', track: true }),
+        item({ group_name: 'Carnes', track: true }),
+        item({ group_name: null, track: true }),
+        item({ group_name: 'Sobremesas', track: false }),
+      ]),
+    ).toEqual(['Carnes', 'Acompanhamentos', 'Bebidas', 'Sobremesas', 'Outros']);
+  });
+
   it('o resumo conta só o activo e o valor só do que é contado', () => {
     expect(summarize(items)).toMatchObject({ total: 3, contados: 2, atencao: 2, negativos: 1, valorCents: 150000 });
   });

@@ -103,17 +103,19 @@ export default function EstoqueCartoes({
     <div className="space-y-5">
       {aviso && <Aviso tone={aviso.tone}>{aviso.text}</Aviso>}
 
-      <section className="grid gap-3 sm:grid-cols-3">
+      <section className="grid grid-cols-3 gap-2 sm:gap-3">
         <button
           type="button"
           onClick={() => setFiltro('nao_contados')}
-          className="rounded-2xl border border-white/[0.08] p-4 text-left hover:bg-white/[0.03]"
+          className="rounded-2xl border border-white/[0.08] p-3 text-left hover:bg-white/[0.03] sm:p-4"
         >
-          <span className="text-xs uppercase tracking-wide text-[#8b8378]">Contados em {dados.storeName}</span>
-          <p className="mt-1 text-2xl font-black text-white">
-            {resumo.contados} <span className="text-base text-[#8b8378]">de {resumo.total}</span>
+          <span className="text-[10px] uppercase tracking-wide text-[#8b8378] sm:text-xs">
+            Contados<span className="hidden sm:inline"> em {dados.storeName}</span>
+          </span>
+          <p className="mt-1 text-xl font-black text-white sm:text-2xl">
+            {resumo.contados} <span className="text-sm text-[#8b8378] sm:text-base">de {resumo.total}</span>
           </p>
-          <span className="text-xs text-[#8b8378]">
+          <span className="hidden text-xs text-[#8b8378] sm:block">
             {resumo.total - resumo.contados > 0
               ? `${resumo.total - resumo.contados} por contar — sem contagem não baixam`
               : 'todos com contagem'}
@@ -122,24 +124,24 @@ export default function EstoqueCartoes({
         <button
           type="button"
           onClick={() => setFiltro('atencao')}
-          className={`rounded-2xl border p-4 text-left hover:bg-white/[0.03] ${
+          className={`rounded-2xl border p-3 text-left hover:bg-white/[0.03] sm:p-4 ${
             resumo.atencao > 0 ? 'border-[#e5a93c]/40 bg-[#e5a93c]/[0.06]' : 'border-white/[0.08]'
           }`}
         >
-          <span className="text-xs uppercase tracking-wide text-[#8b8378]">Pedem atenção</span>
-          <p className={`mt-1 text-2xl font-black ${resumo.atencao > 0 ? 'text-[#e5a93c]' : 'text-white'}`}>
+          <span className="text-[10px] uppercase tracking-wide text-[#8b8378] sm:text-xs">Atenção</span>
+          <p className={`mt-1 text-xl font-black sm:text-2xl ${resumo.atencao > 0 ? 'text-[#e5a93c]' : 'text-white'}`}>
             {resumo.atencao}
           </p>
-          <span className="text-xs text-[#8b8378]">
+          <span className="hidden text-xs text-[#8b8378] sm:block">
             {resumo.negativos > 0
               ? `${resumo.negativos} abaixo de zero — vendeu-se sem a contagem ver`
               : 'esgotados ou a acabar'}
           </span>
         </button>
-        <div className="rounded-2xl border border-white/[0.08] p-4">
-          <span className="text-xs uppercase tracking-wide text-[#8b8378]">Valor em casa</span>
-          <p className="mt-1 text-2xl font-black text-white">{mt(resumo.valorCents)}</p>
-          <span className="text-xs text-[#8b8378]">só o que é contado, ao custo</span>
+        <div className="rounded-2xl border border-white/[0.08] p-3 sm:p-4">
+          <span className="text-[10px] uppercase tracking-wide text-[#8b8378] sm:text-xs">Valor em casa</span>
+          <p className="mt-1 truncate text-xl font-black text-white sm:text-2xl">{mt(resumo.valorCents)}</p>
+          <span className="hidden text-xs text-[#8b8378] sm:block">só o que é contado, ao custo</span>
         </div>
       </section>
 

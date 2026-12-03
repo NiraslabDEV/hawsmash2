@@ -123,14 +123,23 @@ export function groupOf(item: Pick<StockItem, 'group_name'>): string {
   return group ? group : OUTROS;
 }
 
-/** Os grupos pela ordem em que aparecem (a BD já ordena por grupo), "Outros" no fim. */
-export function groupNames(items: Pick<StockItem, 'group_name'>[]): string[] {
+/**
+ * Os grupos pela ordem do que se conta: primeiro os que têm mais itens
+ * contados (a carne antes de dezoito latas por contar), depois pela ordem em
+ * que aparecem (a BD já ordena por grupo). "Outros" fica sempre no fim.
+ */
+export function groupNames(items: (Pick<StockItem, 'group_name'> & Partial<Pick<StockItem, 'track'>>)[]): string[] {
   const seen: string[] = [];
+  const tracked = new Map<string, number>();
   for (const item of items) {
     const group = groupOf(item);
     if (!seen.includes(group)) seen.push(group);
+    if (item.track) tracked.set(group, (tracked.get(group) ?? 0) + 1);
   }
-  return [...seen.filter((group) => group !== OUTROS), ...seen.filter((group) => group === OUTROS)];
+  const ordered = seen
+    .filter((group) => group !== OUTROS)
+    .sort((a, b) => (tracked.get(b) ?? 0) - (tracked.get(a) ?? 0) || seen.indexOf(a) - seen.indexOf(b));
+  return [...ordered, ...seen.filter((group) => group === OUTROS)];
 }
 
 export type StockFilter = 'todos' | 'atencao' | 'nao_contados';
