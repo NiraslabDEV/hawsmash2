@@ -35,8 +35,6 @@ interface Item {
   available_delivery: boolean;
   is_upsell: boolean;
   available_dine_in: boolean;
-  track_stock: boolean;
-  stock_qty: number;
   sort: number;
 }
 
@@ -173,7 +171,7 @@ export function MenuSection() {
     const [{ data: cats }, { data: its }, { data: lojas }, { data: si }] = await Promise.all([
       supabase.from('menu_categories').select('id, name, station, sort, active, photo_url, parent_id').order('sort'),
       supabase.from('menu_items')
-        .select('id, category_id, name, description, price_cents, photo_url, available, available_delivery, available_dine_in, track_stock, stock_qty, is_upsell, sort')
+        .select('id, category_id, name, description, price_cents, photo_url, available, available_delivery, available_dine_in, is_upsell, sort')
         .order('sort'),
       supabase.from('stores').select('id, short_name').eq('active', true).order('sort'),
       supabase.from('store_items').select('store_id, menu_item_id, available'),
@@ -572,11 +570,6 @@ function CategoryBranch({
                           ? 'Só QR Mesa'
                           : '⚠️ Nenhum canal'}
                   </p>
-                  {item.track_stock && (
-                    <p className="text-xs text-[#C9BCAC]">
-                      Estoque: {item.stock_qty} {item.stock_qty <= 5 && '⚠️'}
-                    </p>
-                  )}
 
                   {/* Em que lojas este produto aparece. Um botão por loja: com
                       duas lojas, uma lista seria mais cliques para a mesma
@@ -713,7 +706,60 @@ function NewCategoryForm({ onAdd, compact }: { onAdd: (name: string, station: st
   );
 }
 
-// ─── Modal de item (criar/editar + upload de foto + estoque) ──────────────────
+// ─── Ficha técnica no modal do produto ───────────────────────────────────────
+
+/**
+ * O que este produto gasta do estoque, em uma linha, com ligação para a ficha.
+ * O antigo "Controlar estoque" (quantidade do produto) saiu em 1144: havia
+ * dois saldos para a mesma coisa. Agora a venda desconta só pela ficha.
+ */
+function FichaResumo({ itemId }: { itemId: string }) {
+  const [linhas, setLinhas] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    let ativo = true;
+    void (async () => {
+      const { data, error } = await createClient().rpc('list_recipes');
+      if (!ativo) return;
+      if (error) {
+        setLinhas([]);
+        return;
+      }
+      type Linha = { menu_item_id: string; variant_name: string | null; qty: number; ingredient_name: string };
+      setLinhas(
+        ((data ?? []) as Linha[])
+          .filter((linha) => linha.menu_item_id === itemId)
+          .map((linha) => `${linha.variant_name ? `${linha.variant_name}: ` : ''}${linha.qty}× ${linha.ingredient_name}`),
+      );
+    })();
+    return () => {
+      ativo = false;
+    };
+  }, [itemId]);
+
+  return (
+    <Section title="Estoque">
+      <a
+        href={`/estoque?aba=ficha&produto=${itemId}`}
+        className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-4 py-3 transition-colors hover:border-[#F5A623]/60"
+      >
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-white">Ficha técnica</span>
+          <span className={`block text-xs ${linhas && linhas.length === 0 ? 'text-[#F5A623]' : 'text-[#C9BCAC]'}`}>
+            {linhas === null
+              ? 'A carregar…'
+              : linhas.length === 0
+                ? 'Sem ficha — vende sem tirar nada do estoque.'
+                : linhas.join(' · ')}
+          </span>
+        </span>
+        <span className="shrink-0 text-sm font-semibold text-[#F5A623]">Abrir →</span>
+      </a>
+    </Section>
+  );
+}
+
+// ─── Modal de item (criar/editar + upload de foto) ────────────────────────────
 
 function ItemModal({
   item, categoryId, onClose, onSaved,
@@ -741,8 +787,6 @@ function ItemModal({
     return () => URL.revokeObjectURL(url);
   }, [photoFile]);
   const photoPreview = filePreview ?? item?.photo_url ?? null;
-  const [trackStock, setTrackStock] = useState(item?.track_stock ?? false);
-  const [stockQty, setStockQty] = useState(item?.stock_qty ?? 0);
   const [availableDelivery, setAvailableDelivery] = useState(item?.available_delivery ?? true);
   const [availableDineIn, setAvailableDineIn] = useState(item?.available_dine_in ?? true);
   const [isUpsell, setIsUpsell] = useState(item?.is_upsell ?? false);
@@ -790,8 +834,6 @@ function ItemModal({
       description: description.trim() || null,
       price_cents: priceCents,
       photo_url: photoUrl,
-      track_stock: trackStock,
-      stock_qty: trackStock ? stockQty : 0,
       available_delivery: availableDelivery,
       available_dine_in: availableDineIn,
       is_upsell: isUpsell,
@@ -921,27 +963,12 @@ function ItemModal({
                 on={isUpsell}
                 onToggle={() => setIsUpsell((v) => !v)}
               />
-              <SwitchRow
-                label="Controlar estoque"
-                hint="Esgota sozinho quando chega a zero."
-                on={trackStock}
-                onToggle={() => setTrackStock((v) => !v)}
-              >
-                {trackStock && (
-                  <div className="mt-3 flex items-center gap-3">
-                    <span className="text-xs text-[#C9BCAC]">Quantidade</span>
-                    <input
-                      type="number"
-                      min="0"
-                      value={stockQty}
-                      onChange={(e) => setStockQty(parseInt(e.target.value) || 0)}
-                      className={`${INPUT} w-28`}
-                    />
-                  </div>
-                )}
-              </SwitchRow>
             </div>
           </Section>
+
+          {/* Estoque (1144): um só, nos itens de estoque. Este produto gasta o
+              que a ficha técnica diz — não há quantidade do produto aqui. */}
+          {item && <FichaResumo itemId={item.id} />}
 
           {/* Variantes + Adicionais (opcional). Só para item já guardado, pois
               referenciam menu_item_id. Sem nenhum → item fica "simples". */}

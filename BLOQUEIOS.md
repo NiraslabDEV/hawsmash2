@@ -420,26 +420,40 @@ Falta: passar os terminais para `hawsmash.com/pos`.
 
 ---
 
-### B-020 · [F6] Custos e destino do bacon, e o preço da batata
+### B-020 · [F6] Fichas técnicas, custos e contagem inicial
 
-- Estado: **aberto — descoberto em 2026-08-27**
-- Desbloqueia: cliente (Ridwan) nao vamos ter bacon pq e muslim esse role/.. 
-- Pergunta exacta: quanto custa cada fatia de queijo, cada fatia de bacon e cada porção de brisket —
-  e em que produto sai o bacon?
-- O que se passa: o Ridwan fechou os custos das duas carnes (**RAW 75 MT**, **WAGYU 100 MT**) e pediu
-  para controlar também **queijo em fatias**, **bacon em fatias** e **brisket à porção**. Os três
-  ficaram criados com **custo 0**, porque um custo inventado é pior do que nenhum: a margem passaria
-  a mentir com ar de certa, e é sobre ela que se decide preço.
-- O bacon não aparece em nenhum burger do cardápio actual (nem no 2.0, nem nas descrições do 1.0 que
-  estão no repositório). Existe no site do 1.0 em produção — falta saber se é **adicional pago** ou
-  se faz parte de algum produto. Por isso ficou **criado e contável, mas sem ficha técnica**.
-- Também por confirmar: a **Joe's Chips** passa a **tamanho único a 75 MT** (hoje está a 150 MT no
-  cardápio). É mudança de preço, muda-se no painel — não é código.
-- Como avancei: os três ingredientes existem, contam-se e aparecem no painel; entram no CMV a 0 até
-  alguém preencher. Quem abrir o ecrã vê "custo por preencher" em vez de um número inventado.
-- Onde está: `supabase/migrations/20260827130000_1027_ficha_tecnica_hawsmash.sql` · marcador
-  `BLOQUEIO: B-020`
-- Se a resposta for outra: minutos — é escrever três números e uma linha de ficha no painel.
+- Estado: **aberto — reaberto em 2026-12-03 com o estoque único (1144/1145)**
+- Desbloqueia: cliente (Ridwan, via filho)
+- Pergunta exacta: o que cada produto gasta (itens e quantidades), quanto custa cada item, e quanto há
+  hoje de cada um em Maputo e na Matola?
+- Histórico (27/08): o Ridwan fechou **RAW 75 MT** e **WAGYU 100 MT** e pediu queijo, bacon e brisket.
+  **Não há bacon no HAWSMASH — é Macon** (carne de vaca fumada; o dono é muçulmano). A 1145 retira o
+  "Bacon (fatia)" e garante o "Macon (fatia)".
+- Como avancei (1145, assunções a confirmar): **1 pão de brioche** em cada produto cuja descrição diz
+  "pão brioche"; **carne por variante** (HAW/RAW → 1 Carne RAW, WAGYU → 1 Carne WAGYU) no Classic e no
+  Macon Smash; **1 queijo** no Macon e no Chicken Smash; **Chicken**: Single 1 frango, Double 2;
+  **Brigadeiros/Natas**: o número da variante; **bebidas**: 1 por venda, um item por variante; extra
+  **Brisket** do burger tira 1 porção. Tudo com custo 0 onde não havia número.
+- Recebido (3 Dez, 1146): contagem de abertura de **Maputo** — Haw 123, Wagyu 166, Angus 37, Pães 76,
+  Lombo 11, Ciabata 28, Massas 16, Queijo 18, Frango 103, Batatas 41, Wagyu dog 4, Haw dog 16, Pão haw
+  dog 18, Atum 4, Flamingo 3 pacotes. Carregada menos o que se vendeu desde a abertura do caixa. Fichas
+  novas: Haw Dog, Hawsteak Ciabatta (1 lombo + 1 ciabatta), pizzas (1 massa), Batata Frita, Smash do mês.
+- Respondido (3 Dez, já na 1146): a contagem é de **Maputo**; o "Queijo 18" são **porções de queijo de
+  pizza** (1 por pizza) — o único queijo controlado, o cheddar dos burgers não se conta; batata em
+  **saquinhos**; **1 porção de lombo** no Hawsteak; atum em **latas**, 1 na Pizza Atum; **cada extra
+  tira 1** do seu item; o Smash do mês leva **1 porção de parmesão**; **não se contam** Macon, Brisket,
+  Brigadeiros, Natas, Joe's Chips nem café. O combo do Smash do mês leva uma **garrafinha de Coca-Cola
+  normal**.
+- Falta do cliente: o que é o **Flamingo** e onde sai; os **custos** de cada item; a **contagem da
+  Matola**; as **bebidas** (o dono vai levantar).
+- Sem a resposta: os produtos sem ficha vendem sem tirar nada do estoque (aparecem com "Sem ficha" na
+  aba Ficha técnica) e o CMV mostra "custo por preencher". Nada pára a venda.
+- Contagem do turno (1147): o caixa conta na abertura e no fecho e o saldo passa a ser o contado; um
+  número errado da 1146 (unidade trocada, entrega depois da contagem) corrige-se na primeira contagem.
+  A unidade certa continua a importar: a ficha tira por unidade.
+- Onde está: `supabase/migrations/20261203120100_1145_estoque_e_fichas_desta_instalacao.sql` ·
+  `BLOQUEIO: B-020`. Corrige-se no painel, sem código: `/estoque` → Ficha técnica.
+- Também por confirmar (27/08): **Joe's Chips** a tamanho único a 75 MT. Preço muda-se no painel.
 
 ---
 
@@ -1454,3 +1468,13 @@ Verificação adicional desta entrega: 973 testes unitários, 60 testes de base 
 ### B-125 · [Facturação] Lint do pacote fiscal
 - Estado: **resolvido** (17/11/2026). O BOM literal da função `csv` passou a escape `\uFEFF` (mesmos bytes no CSV);
   `pnpm lint` e os testes do pacote verdes. Corrigido também na skill `faturacao-certificada-mocambique`.
+
+### B-126 · [Estoque] Retirar artigo da mesa não devolve o extra
+- Estado: **aberto — limite conhecido, 2026-12-03 (1144)**
+- Desbloqueia: Gabriel (decidir se vale o trabalho)
+- Pergunta exacta: retirar um artigo com extras de uma mesa aberta deve devolver também o item do extra?
+- O que se passa: `remove_table_item` (1102) e o mini POS do garçom (1127) repõem a ficha do produto,
+  mas não a ficha do extra que a 1144 passou a descontar. A anulação da venda inteira repõe tudo.
+- Como avancei: deixado assim — é raro (artigo com extra, retirado antes de pagar) e a contagem
+  seguinte corrige. O saldo fica 1 abaixo do real, nunca acima.
+- Se a resposta for "sim": horas — ler `private.order_line_ingredient_needs` só para a linha retirada.
