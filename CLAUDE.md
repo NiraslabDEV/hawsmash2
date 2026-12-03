@@ -177,8 +177,10 @@ com `kind = 'fiscal'` (bridge nova). [Escritório](docs/modulos/escritorio.md).
 
 ## 10. ESTOQUE (por loja)
 
-Produto final por loja; ingredientes e ficha técnica por produto/variante.
-Baixa transaccional na confirmação, reposição na anulação e custo histórico em centavos.
+**Um estoque só (1144):** itens de estoque por loja; a ficha técnica do produto, da variante e do extra diz o
+que cada venda tira. Bebida e sobremesa contam 1 por venda. Não há saldo por produto nem "Controlar estoque".
+Baixa transaccional na confirmação, reposição na anulação e custo histórico em centavos. Sem estoque a venda
+**passa** e o saldo fica negativo (regra 1); site e WhatsApp escondem o que não se faz, o POS avisa e vende.
 [Estoque, custos e contagens](docs/modulos/estoque.md).
 
 ---
