@@ -31,6 +31,7 @@ const list = (over: Partial<ShiftCountList> = {}): ShiftCountList => ({
   open_counted_at: null,
   close_counted_at: null,
   last_counted_at: null,
+  last_kind: null,
   items: [item('carne'), item('pao')],
   ...over,
 });
@@ -43,6 +44,9 @@ describe('quando pedir a contagem', () => {
     expect(shouldAskOpeningCount(list({ open_counted_at: '2026-12-03T07:59:00Z' }), now)).toBe(false);
     // A troca de turno: quem saiu contou há 10 minutos.
     expect(shouldAskOpeningCount(list({ last_counted_at: '2026-12-03T07:50:00Z' }), now)).toBe(false);
+    expect(shouldAskOpeningCount(list({ last_counted_at: '2026-12-03T07:50:00Z', last_kind: 'close' }), now)).toBe(false);
+    // Contar só o pão no separador Estoque, há 10 minutos, não é a contagem da loja.
+    expect(shouldAskOpeningCount(list({ last_counted_at: '2026-12-03T07:50:00Z', last_kind: 'spot' }), now)).toBe(true);
     expect(shouldAskOpeningCount(list({ last_counted_at: '2026-12-02T22:00:00Z' }), now)).toBe(true);
     expect(shouldAskOpeningCount(list({ items: [] }), now)).toBe(false);
     expect(shouldAskOpeningCount(null, now)).toBe(false);

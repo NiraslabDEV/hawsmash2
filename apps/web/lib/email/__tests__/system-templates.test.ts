@@ -9,7 +9,7 @@ import { EMAIL_TEMPLATES, applyLibraryTemplate } from "../template-library";
 import { stepSchema } from "../studio";
 
 describe("emails existentes ligados ao editor", () => {
-  it("inclui todos os nove emissores operacionais existentes", () => {
+  it("inclui todos os emissores operacionais existentes", () => {
     expect(SYSTEM_EMAILS.map((x) => x.key)).toEqual(
       expect.arrayContaining([
         "paid",
@@ -21,6 +21,7 @@ describe("emails existentes ligados ao editor", () => {
         "digest",
         "monthly",
         "alerts",
+        "stock",
       ]),
     );
   });

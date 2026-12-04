@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { avisarDonoDoEstoque } from '@/lib/estoque/avisar-dono';
 import { groupNames, groupOf } from '@/lib/estoque/model';
+import { entradaErrorMessage } from '@/lib/estoque/pos';
 import {
   SHIFT_COUNT_TITLE,
   countUnitLabel,
@@ -25,6 +27,9 @@ const NAO_BATEM = 'Não batem';
 
 type Fase = 'contar' | 'conferir' | 'feito';
 
+/** Contar diz quanto HÁ; dar entrada soma o que CHEGOU (1149). */
+export type ModoEstoque = 'contagem' | 'entrada';
+
 /**
  * A contagem do turno no caixa (1147): um cartão com foto por item, como os
  * extras da venda. Toca-se no cartão, escreve-se o que se contou no teclado e
@@ -33,6 +38,10 @@ type Fase = 'contar' | 'conferir' | 'feito';
  * Antes de guardar, o servidor diz QUAIS cartões não batem — conta-se esses
  * outra vez. Guardar põe o saldo no contado; a diferença vai no e-mail do
  * fecho. Saltar é sempre possível: a contagem nunca segura o caixa.
+ *
+ * Em modo "entrada" (1149) é a Entrada de mercadoria do POS: os mesmos cartões,
+ * mas o número soma ao que havia, sem conferir. Nos dois modos o dono recebe
+ * um e-mail com o que se guardou.
  */
 export function ContagemTurno({
   supabase,
@@ -41,6 +50,8 @@ export function ContagemTurno({
   sessionId,
   online,
   onClose,
+  modo = 'contagem',
+  primeiro = [],
 }: {
   supabase: SupabaseClient;
   storeId: string;
@@ -49,7 +60,11 @@ export function ContagemTurno({
   online: boolean;
   /** Fechou: com o resultado se guardou, sem nada se saltou. */
   onClose: (result: ShiftCountResult | null) => void;
+  modo?: ModoEstoque;
+  /** Itens que o site está a esconder: vêm primeiro, marcados. */
+  primeiro?: string[];
 }) {
+  const entrada = modo === 'entrada';
   const [items, setItems] = useState<ShiftCountItem[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -60,6 +75,8 @@ export function ContagemTurno({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ShiftCountResult | null>(null);
+  const [recebido, setRecebido] = useState<{ itens: number; unidades: number } | null>(null);
+  const [nota, setNota] = useState('');
   /** A mesma contagem, repetida depois de uma resposta perdida, guarda-se uma vez. */
   const request = useRef<{ signature: string; id: string } | null>(null);
 
@@ -84,13 +101,18 @@ export function ContagemTurno({
   }, [storeId, supabase]);
 
   const grupos = useMemo(() => (items ? groupNames(items.map((item) => ({ ...item, track: true }))) : []), [items]);
+  const emFalta = useMemo(() => new Set(primeiro), [primeiro]);
   const ordered = useMemo(() => {
     if (!items) return [];
     const rank = new Map(grupos.map((name, index) => [name, index]));
     return [...items].sort(
-      (a, b) => (rank.get(groupOf(a)) ?? 0) - (rank.get(groupOf(b)) ?? 0) || a.sort - b.sort || a.name.localeCompare(b.name),
+      (a, b) =>
+        Number(emFalta.has(b.name)) - Number(emFalta.has(a.name)) ||
+        (rank.get(groupOf(a)) ?? 0) - (rank.get(groupOf(b)) ?? 0) ||
+        a.sort - b.sort ||
+        a.name.localeCompare(b.name),
     );
-  }, [grupos, items]);
+  }, [emFalta, grupos, items]);
   const visible = useMemo(() => {
     if (group === NAO_BATEM) return ordered.filter((item) => mismatched.includes(item.ingredient_id));
     if (group === TODOS) return ordered;
@@ -108,7 +130,11 @@ export function ContagemTurno({
     if (!selected && ordered.length > 0) setSelected(ordered[0].ingredient_id);
   }, [ordered, selected]);
 
-  const entries = useMemo(() => (items ? shiftCountEntries(items, values) : []), [items, values]);
+  // Na entrada, zero não entra: só o que chegou.
+  const entries = useMemo(
+    () => (items ? shiftCountEntries(items, values).filter((entry) => !entrada || entry.qty > 0) : []),
+    [entrada, items, values],
+  );
   const selectedItem = ordered.find((item) => item.ingredient_id === selected) ?? null;
   const selectedValue = selected ? (values[selected] ?? '') : '';
 
@@ -154,9 +180,34 @@ export function ContagemTurno({
     const parsed = parseShiftCountResult(data);
     setResult(parsed);
     setFase('feito');
+    // O e-mail ao dono (1149). Best-effort: nunca desfaz a contagem.
+    avisarDonoDoEstoque(data);
     // requestId lê `entries`; o resto é estável.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, entries, kind, sessionId, storeId, supabase]);
+
+  /** Entrada de mercadoria (1149): soma, tudo ou nada, sem conferir. */
+  const guardarEntrada = useCallback(async () => {
+    if (busy || entries.length === 0) return;
+    setBusy(true);
+    setError(null);
+    const { data, error: rpcError } = await supabase.rpc('receive_store_ingredients', {
+      p_store_id: storeId,
+      p_entries: entries,
+      p_note: nota.trim() || null,
+      p_request_id: requestId(),
+    });
+    setBusy(false);
+    if (rpcError) {
+      setError(entradaErrorMessage(rpcError.message));
+      return;
+    }
+    setRecebido({ itens: entries.length, unidades: entries.reduce((total, entry) => total + entry.qty, 0) });
+    setFase('feito');
+    avisarDonoDoEstoque(data);
+    // requestId lê `entries`; o resto é estável.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, entries, nota, storeId, supabase]);
 
   /** Primeiro confere; se tudo bate, guarda logo. */
   const conferir = useCallback(async () => {
@@ -204,7 +255,7 @@ export function ContagemTurno({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [advance, fase, onClose, press]);
 
-  const titulo = SHIFT_COUNT_TITLE[kind];
+  const titulo = entrada ? 'Entrada de mercadoria' : SHIFT_COUNT_TITLE[kind];
   const total = items?.length ?? 0;
 
   return (
@@ -216,9 +267,11 @@ export function ContagemTurno({
             <p className="pos-eyebrow max-sm:hidden">ESTOQUE</p>
             <h2 className="pos-title mt-1 max-sm:!text-[1.375rem]">{titulo}</h2>
             <p className="mt-1 max-w-2xl text-xs text-ink-mute sm:text-sm">
-              {fase === 'conferir'
-                ? 'Estes não batem com o sistema. Conta-os outra vez e corrige o número, se for preciso.'
-                : 'Conta o que está na loja e escreve o número em cada cartão. O que ficar vazio não conta.'}
+              {entrada
+                ? 'Escreve quanto CHEGOU de cada item: soma ao que já havia. O que ficar vazio não entra.'
+                : fase === 'conferir'
+                  ? 'Estes não batem com o sistema. Conta-os outra vez e corrige o número, se for preciso.'
+                  : 'Conta o que está na loja e escreve o número em cada cartão. O que ficar vazio não conta.'}
             </p>
           </div>
           {fase !== 'feito' && total > 0 && (
@@ -233,14 +286,19 @@ export function ContagemTurno({
             <span className="grid h-16 w-16 place-items-center rounded-full bg-[color:var(--pos-ok-soft)] text-[color:var(--pos-ok-ink)]">
               <PosIcon name="check" size={32} />
             </span>
-            <p className="text-2xl font-bold">Contagem guardada</p>
+            <p className="text-2xl font-bold">{entrada ? 'Entrada guardada' : 'Contagem guardada'}</p>
             <p className="text-ink-mute">
-              {result
-                ? result.changed === 0
-                  ? `${result.counted} ${result.counted === 1 ? 'item contado' : 'itens contados'} · tudo bateu com o sistema.`
-                  : `${result.counted} ${result.counted === 1 ? 'item contado' : 'itens contados'} · ${result.changed} com diferença. O estoque fica com o que contaste; a diferença vai no e-mail do fecho.`
-                : 'O estoque fica com o que contaste.'}
+              {entrada
+                ? recebido
+                  ? `${recebido.itens} ${recebido.itens === 1 ? 'item' : 'itens'} · ${recebido.unidades} a entrar. O que voltou a haver volta ao site.`
+                  : 'A mercadoria entrou no estoque.'
+                : result
+                  ? result.changed === 0
+                    ? `${result.counted} ${result.counted === 1 ? 'item contado' : 'itens contados'} · tudo bateu com o sistema.`
+                    : `${result.counted} ${result.counted === 1 ? 'item contado' : 'itens contados'} · ${result.changed} com diferença. O estoque fica com o que contaste.`
+                  : 'O estoque fica com o que contaste.'}
             </p>
+            <p className="text-sm text-ink-mute">O dono recebe um e-mail com o que guardaste.</p>
             <button type="button" onClick={() => onClose(result)} className="pos-btn pos-btn--primary pos-btn--lg mt-2 min-w-56">
               Concluir
             </button>
@@ -267,7 +325,7 @@ export function ContagemTurno({
               <div ref={grelha} className="min-h-0 overflow-y-auto pb-2">
                 {!online && (
                   <p role="alert" className="pos-note pos-note--warn mb-3">
-                    Sem ligação. A contagem precisa de internet para guardar — as vendas continuam.
+                    Sem ligação. {entrada ? 'A entrada' : 'A contagem'} precisa de internet para guardar — as vendas continuam.
                   </p>
                 )}
                 {loadError && <p role="alert" className="pos-note pos-note--danger">{loadError}</p>}
@@ -285,6 +343,8 @@ export function ContagemTurno({
                       value={values[item.ingredient_id] ?? ''}
                       active={item.ingredient_id === selected}
                       recount={fase === 'conferir' && mismatched.includes(item.ingredient_id)}
+                      foraDoSite={emFalta.has(item.name)}
+                      somar={entrada}
                       onPick={() => setSelected(item.ingredient_id)}
                     />
                   ))}
@@ -297,7 +357,7 @@ export function ContagemTurno({
                     <Foto item={selectedItem} size="h-12 w-12" />
                     <div className="min-w-0">
                       <p className="truncate text-base font-bold">{selectedItem.name}</p>
-                      <p className="text-sm text-ink-mute">Quanto há?</p>
+                      <p className="text-sm text-ink-mute">{entrada ? 'Quanto chegou?' : 'Quanto há?'}</p>
                     </div>
                   </div>
                   <div className="pos-well !flex !min-h-14 !items-center !justify-between !gap-3 !px-4 sm:!min-h-16">
@@ -306,7 +366,7 @@ export function ContagemTurno({
                       {countUnitLabel(selectedItem, selectedValue)}
                     </span>
                     <strong className={`pos-num shrink-0 text-3xl font-extrabold sm:text-4xl ${selectedValue ? '' : 'text-ink-mute'}`}>
-                      {selectedValue || '—'}
+                      {selectedValue ? `${entrada ? '+' : ''}${selectedValue}` : '—'}
                     </strong>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
@@ -335,6 +395,19 @@ export function ContagemTurno({
                   {error}
                 </p>
               )}
+              {entrada && (
+                <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm text-ink-mute sm:max-w-sm">
+                  <span className="max-sm:sr-only">Nota (fornecedor, guia) — opcional</span>
+                  <input
+                    type="text"
+                    value={nota}
+                    maxLength={200}
+                    onChange={(event) => setNota(event.target.value)}
+                    placeholder="Ex.: pão da padaria, guia 1234"
+                    className="pos-field !min-h-12 w-full"
+                  />
+                </label>
+              )}
               <div className="flex gap-2 sm:ml-auto">
                 <button
                   type="button"
@@ -342,16 +415,18 @@ export function ContagemTurno({
                   onClick={() => onClose(null)}
                   className="pos-btn pos-btn--quiet pos-btn--lg min-w-0 flex-1 whitespace-nowrap max-sm:!min-h-14 max-sm:!px-3 max-sm:!text-base sm:min-w-44"
                 >
-                  Contar depois
+                  {entrada ? 'Cancelar' : 'Contar depois'}
                 </button>
                 <button
                   type="button"
                   disabled={busy || !online || entries.length === 0}
-                  onClick={() => void (fase === 'conferir' ? save() : conferir())}
+                  onClick={() => void (entrada ? guardarEntrada() : fase === 'conferir' ? save() : conferir())}
                   className="pos-btn pos-btn--primary pos-btn--lg min-w-0 flex-[2] whitespace-nowrap max-sm:!min-h-14 max-sm:!px-3 max-sm:!text-base sm:min-w-64"
                 >
                   {busy ? (
                     'A guardar…'
+                  ) : entrada ? (
+                    <>Guardar entrada ({entries.length})</>
                   ) : (
                     <>
                       <span className="sm:hidden">{fase === 'conferir' ? 'Guardar' : 'Conferir'} ({entries.length})</span>
@@ -400,12 +475,18 @@ function Cartao({
   value,
   active,
   recount,
+  foraDoSite = false,
+  somar = false,
   onPick,
 }: {
   item: ShiftCountItem;
   value: string;
   active: boolean;
   recount: boolean;
+  /** Este item em falta está a tirar produtos do site (1149). */
+  foraDoSite?: boolean;
+  /** Entrada: o número é o que chegou, mostra-se com "+". */
+  somar?: boolean;
   onPick: () => void;
 }) {
   const counted = value.trim() !== '';
@@ -415,11 +496,20 @@ function Cartao({
       onClick={onPick}
       aria-pressed={active}
       data-id={item.ingredient_id}
-      aria-label={`${item.name}${counted ? `: ${value}` : ': por contar'}`}
+      aria-label={`${item.name}${foraDoSite ? ' (fora do site)' : ''}${counted ? `: ${somar ? '+' : ''}${value}` : somar ? ': nada' : ': por contar'}`}
       className={`pos-choice relative !min-h-14 !justify-start !gap-3 !px-3 !py-2 !text-ink aria-pressed:!text-[color:var(--pos-on-accent)] sm:!min-h-40 sm:!flex-col sm:!justify-center sm:!gap-1 sm:!py-3 ${
-        recount && !active ? 'outline outline-2 -outline-offset-2 outline-amber-300/80' : ''
+        recount && !active
+          ? 'outline outline-2 -outline-offset-2 outline-amber-300/80'
+          : foraDoSite && !active
+            ? 'outline outline-2 -outline-offset-2 outline-red-400/70'
+            : ''
       }`}
     >
+      {foraDoSite && (
+        <span className="absolute left-2 top-2 rounded-full bg-red-500/90 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white max-sm:static max-sm:order-last">
+          Fora do site
+        </span>
+      )}
       {counted && !active && (
         <span className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full max-sm:hidden bg-[color:var(--pos-ok-soft)] text-[color:var(--pos-ok-ink)]">
           <PosIcon name="check" size={14} />
@@ -433,7 +523,7 @@ function Cartao({
         )}
       </span>
       <span className={`pos-num shrink-0 text-xl font-extrabold sm:text-2xl ${counted ? '' : 'opacity-40'}`}>
-        {counted ? value : '—'}
+        {counted ? `${somar ? '+' : ''}${value}` : '—'}
       </span>
       {recount && (
         <span className="text-xs font-bold uppercase tracking-wide opacity-90 max-sm:hidden">Conta outra vez</span>

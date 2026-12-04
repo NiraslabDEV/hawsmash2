@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { avisarDonoDoEstoque } from '@/lib/estoque/avisar-dono';
 import {
   entradaResumo,
   lancarEntries,
@@ -183,6 +184,8 @@ export default function LancarCartoes({
       setAviso({ tone: 'error', text: lancarErrorMessage(error.message) });
       return;
     }
+    // O dono recebe a contagem ou a entrada por e-mail (1149). Best-effort.
+    avisarDonoDoEstoque(data);
 
     if (modo === 'entrada') {
       const lista = ((data as { items?: ReceiptItem[] } | null)?.items ?? []).map(

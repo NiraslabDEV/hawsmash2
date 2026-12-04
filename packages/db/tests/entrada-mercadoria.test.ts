@@ -111,7 +111,7 @@ describe("entrada de mercadoria em lote (1148)", () => {
     expect(await qtyOf(carneId)).toBe(-2);
   });
 
-  it("recusa zero e quem não é dono ou gerente da loja", async () => {
+  it("recusa zero e quem não é da loja", async () => {
     const zero = await manager.rpc("receive_store_ingredients", {
       p_store_id: matolaStoreId,
       p_entries: [{ ingredient_id: carneId, qty: 0 }],
@@ -119,19 +119,20 @@ describe("entrada de mercadoria em lote (1148)", () => {
     });
     expect(zero.error?.message).toContain("invalid_entries");
 
-    const caixa = await cashier.rpc("receive_store_ingredients", {
-      p_store_id: matolaStoreId,
+    // Desde a 1149 o caixa dá entrada no POS — mas só na sua loja.
+    const caixaNoutraLoja = await cashier.rpc("receive_store_ingredients", {
+      p_store_id: maputoStoreId,
       p_entries: [{ ingredient_id: carneId, qty: 5 }],
       p_request_id: crypto.randomUUID(),
     });
-    expect(caixa.error?.message).toContain("stock_access_denied");
+    expect(caixaNoutraLoja.error?.message).toContain("store_access_denied");
 
     const outraLoja = await maputoManager.rpc("receive_store_ingredients", {
       p_store_id: matolaStoreId,
       p_entries: [{ ingredient_id: carneId, qty: 5 }],
       p_request_id: crypto.randomUUID(),
     });
-    expect(outraLoja.error?.message).toContain("stock_access_denied");
+    expect(outraLoja.error?.message).toContain("store_access_denied");
     expect(await qtyOf(carneId)).toBe(-2);
   });
 

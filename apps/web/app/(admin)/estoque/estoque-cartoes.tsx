@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { decimalStringToCents, formatMT, type Cents } from '@delivery/core';
 
 import { fotoParaWebp } from '@/lib/admin/foto-webp';
+import { avisarDonoDoEstoque } from '@/lib/estoque/avisar-dono';
 import {
   QUICK_ADDS,
   filterItems,
@@ -326,10 +327,12 @@ function FolhaItem({
     setOcupado(true);
     setErro(null);
     let error: { message: string } | null = null;
+    // A contagem e a entrada vão ao dono por e-mail (1149); a perda vai na contagem seguinte.
+    let guardado: unknown = null;
     let texto = '';
 
     if (!item.track || modo === 'contagem') {
-      ({ error } = await contar(numero, nota.trim() || (item.track ? 'Contagem' : 'Primeira contagem')));
+      ({ data: guardado, error } = await contar(numero, nota.trim() || (item.track ? 'Contagem' : 'Primeira contagem')));
       texto = `${item.name}: contado ${numero} em ${dados.storeName}.`;
     } else if (modo === 'entrada') {
       if (numero === 0) {
@@ -337,13 +340,12 @@ function FolhaItem({
         setErro('Uma entrada de zero não muda nada.');
         return;
       }
-      ({ error } = await supabase.rpc('adjust_store_ingredient', {
+      // A mesma entrada da aba Entrada, com um item: fica em stock_receipts e vai ao e-mail.
+      ({ data: guardado, error } = await supabase.rpc('receive_store_ingredients', {
         p_store_id: dados.storeId,
-        p_ingredient_id: item.ingredient_id,
-        p_reason: 'receive',
-        p_delta: numero,
-        p_new_qty: null,
-        p_note: nota.trim() || 'Entrada',
+        p_entries: [{ ingredient_id: item.ingredient_id, qty: numero }],
+        p_note: nota.trim() || null,
+        p_request_id: crypto.randomUUID(),
       }));
       texto = `${item.name}: +${numero}, fica ${formatQty(item.qty + numero)}.`;
     } else {
@@ -368,6 +370,7 @@ function FolhaItem({
       setErro(stockErrorMessage(error.message));
       return;
     }
+    avisarDonoDoEstoque(guardado);
     setQuantidade('');
     setNota('');
     onDone(texto);

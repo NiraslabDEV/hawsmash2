@@ -33,6 +33,8 @@ export type ShiftCountList = {
   open_counted_at: string | null;
   close_counted_at: string | null;
   last_counted_at: string | null;
+  /** De que tipo foi a última contagem da loja: uma rápida (`spot`) não substitui a abertura. */
+  last_kind: ShiftCountKind | null;
   items: ShiftCountItem[];
 };
 
@@ -74,6 +76,7 @@ export function parseShiftCountList(data: unknown): ShiftCountList | null {
     open_counted_at: text(raw.open_counted_at),
     close_counted_at: text(raw.close_counted_at),
     last_counted_at: text(raw.last_counted_at),
+    last_kind: raw.last_kind === 'open' || raw.last_kind === 'close' || raw.last_kind === 'spot' ? raw.last_kind : null,
     items,
   };
 }
@@ -96,10 +99,15 @@ export function parseShiftCountResult(data: unknown): ShiftCountResult | null {
 /** Quem acabou de contar no fecho do turno anterior não conta outra vez ao abrir. */
 export const RECENT_COUNT_MS = 30 * 60_000;
 
-/** Ao abrir o turno: pede a contagem, a menos que ela já exista ou seja de agora mesmo. */
+/**
+ * Ao abrir o turno: pede a contagem, a menos que ela já exista ou seja de agora
+ * mesmo. Só a contagem do turno (fecho/abertura) dispensa a abertura: contar o
+ * pão no separador Estoque (1149) é uma contagem de um item, não da loja.
+ */
 export function shouldAskOpeningCount(list: ShiftCountList | null, now = Date.now()): boolean {
   if (!list || list.items.length === 0 || list.open_counted_at) return false;
-  if (list.last_counted_at && now - Date.parse(list.last_counted_at) < RECENT_COUNT_MS) return false;
+  const recent = list.last_counted_at && now - Date.parse(list.last_counted_at) < RECENT_COUNT_MS;
+  if (recent && list.last_kind !== 'spot') return false;
   return true;
 }
 

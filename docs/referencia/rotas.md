@@ -81,6 +81,7 @@ Prefixo comum **/api**; ficheiro correspondente em **apps/web/app/api**. Os dois
 | /emails/send-rejection-email | POST | Bearer da equipa (sem cozinha); orderId + motivo (Zod); destinatário da BD; só com pedido cancelado |
 | /emails/send-cash-close-email | POST | Bearer da sessão (ou cookie) e RLS; destinatário e relatório do servidor |
 | /emails/send-cash-day-email | POST | Bearer da sessão (ou cookie) e RLS; destinatário e relatório do servidor |
+| /emails/send-stock-email | POST | Bearer da sessão (ou cookie); só quem fez a contagem/entrada, nos 30 min seguintes, uma vez; destinatário (o dono) e relatório do servidor (1149) |
 | /feedback | POST | Público; submit_feedback |
 | /health | GET | Público; disponibilidade HTTP, não prova ponta a ponta |
 | /mcp | POST, GET, DELETE, OPTIONS | SDK Streamable HTTP, flag/origem/limites; ver ADR 0005 |

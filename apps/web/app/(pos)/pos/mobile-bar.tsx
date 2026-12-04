@@ -13,7 +13,7 @@ import { PosIcon, type PosIconName } from './pos-icons';
  * abre por cima dos produtos em vez de ficar ao lado. Abaixo de `lg` só.
  */
 
-export type PosView = 'menu' | 'delivery' | 'estafetas' | 'senhas' | 'mesas' | 'caixa';
+export type PosView = 'menu' | 'delivery' | 'estafetas' | 'senhas' | 'mesas' | 'caixa' | 'estoque';
 
 const mt = (c: number) => formatMT(c as Cents);
 
@@ -32,6 +32,7 @@ export function MobileBar({
   onCart,
   onView,
   onMais,
+  alerta = false,
 }: {
   posView: PosView;
   count: number;
@@ -40,8 +41,10 @@ export function MobileBar({
   onCart: () => void;
   onView: (view: PosView) => void;
   onMais: () => void;
+  /** O site esconde produtos por falta de estoque: o Estoque está no "Mais" (1149). */
+  alerta?: boolean;
 }) {
-  const noMais = posView === 'estafetas' || posView === 'senhas';
+  const noMais = posView === 'estafetas' || posView === 'senhas' || posView === 'estoque';
   return (
     <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/[0.07] bg-bg1 pb-[env(safe-area-inset-bottom)] lg:hidden">
       {posView === 'menu' && (
@@ -91,7 +94,12 @@ export function MobileBar({
             noMais ? 'text-gold' : 'text-ink-mute'
           }`}
         >
-          <PosIcon name="menu" size={22} />
+          <span className="relative">
+            <PosIcon name="menu" size={22} />
+            {alerta && (
+              <span aria-label="Há produtos fora do site" className="absolute -right-1.5 -top-1 h-2.5 w-2.5 rounded-full bg-red-500" />
+            )}
+          </span>
           Mais
         </button>
       </nav>
@@ -111,6 +119,7 @@ export function MaisSheet({
   onVoid,
   onTrocaTurno,
   onLock,
+  foraDoSite = 0,
 }: {
   onClose: () => void;
   online: boolean;
@@ -122,6 +131,8 @@ export function MaisSheet({
   onVoid: () => void;
   onTrocaTurno: () => void;
   onLock: () => void;
+  /** Produtos que o site esconde por falta de estoque (1149). */
+  foraDoSite?: number;
 }) {
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center lg:hidden">
@@ -137,6 +148,12 @@ export function MaisSheet({
           <Opcao icon="user" label="Estafetas" onClick={() => onView('estafetas')} />
           <Opcao icon="ticket" label="Senhas" onClick={() => onView('senhas')} />
           <Opcao icon="ban" label="Esgotados" onClick={onEsgotados} />
+          <Opcao
+            icon="box"
+            label={foraDoSite > 0 ? `Estoque · ${foraDoSite} fora do site` : 'Estoque'}
+            alerta={foraDoSite > 0}
+            onClick={() => onView('estoque')}
+          />
           <Opcao icon="lock" label="Bloquear · trocar" onClick={onLock} />
         </div>
 
@@ -182,12 +199,22 @@ export function MaisSheet({
   );
 }
 
-function Opcao({ icon, label, onClick }: { icon: PosIconName; label: string; onClick: () => void }) {
+function Opcao({
+  icon,
+  label,
+  onClick,
+  alerta = false,
+}: {
+  icon: PosIconName;
+  label: string;
+  onClick: () => void;
+  alerta?: boolean;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="pos-btn !min-h-[4.5rem] !flex-col !gap-1.5 !rounded-[16px] !text-sm"
+      className={`pos-btn !min-h-[4.5rem] !flex-col !gap-1.5 !rounded-[16px] !text-sm ${alerta ? '!border-red-400/60 !text-red-200' : ''}`}
     >
       <PosIcon name={icon} size={22} />
       {label}

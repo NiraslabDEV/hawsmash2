@@ -57,7 +57,9 @@ import { SenhasTab } from './senhas-tab';
 import { MesasTab } from './mesas-tab';
 import { CaixaTab } from './caixa-tab';
 import { PosIcon, type PosIconName } from './pos-icons';
-import { MaisSheet, MobileBar } from './mobile-bar';
+import { MaisSheet, MobileBar, type PosView } from './mobile-bar';
+import { EstoqueTab } from './estoque-tab';
+import { produtosForaDoSite } from '@/lib/estoque/pos';
 import { AvailabilityPanel } from './availability-panel';
 import { useNewOrderAlert } from './use-new-order-alert';
 import { useScreenWakeLock } from './use-screen-wake-lock';
@@ -341,7 +343,10 @@ export function PosShell() {
   const warmedPhotoUrls = useRef<Set<string>>(new Set());
   // 'delivery' é só consulta — o cashier acompanha o que está a sair pela
   // loja online sem sair do POS nem precisar de acesso ao painel admin.
-  const [posView, setPosView] = useState<'menu' | 'delivery' | 'estafetas' | 'senhas' | 'mesas' | 'caixa'>('menu');
+  const [posView, setPosView] = useState<PosView>('menu');
+  // Quantos produtos o site esconde por falta de estoque (1149): o separador
+  // Estoque mostra-o a vermelho para a loja dar por isso sem esperar pelo cliente.
+  const foraDoSite = useMemo(() => new Set(produtosForaDoSite(categories).map((produto) => produto.nome)).size, [categories]);
   /** Troca de turno guiada (aba Caixa): quem sai fecha, quem entra abre. */
   const [trocaTurno, setTrocaTurno] = useState<'fechar' | 'abrir' | null>(null);
   // Quem entra na troca vai direito a abrir o seu caixa, logo depois do PIN.
@@ -635,9 +640,15 @@ export function PosShell() {
   const refreshMenu = useCallback(async () => {
     if (!context) return;
     try {
-      const menu = await loadMenuWithFallback(context.storeSlug, () =>
-        fetchMenu(supabase, context.storeSlug),
-      );
+      // O fetchMenu devolve o payload inteiro (zonas, canais…) desde 23/08; aqui
+      // ia ele todo ao validador, que rebentava, e o POS servia sempre a cache
+      // da primeira carga — o cardápio do balcão nunca se actualizava sozinho
+      // (esgotados, preços, o estoque da 1144). Como na primeira carga: só as
+      // categorias.
+      const menu = await loadMenuWithFallback(context.storeSlug, async () => {
+        const full = (await fetchMenu(supabase, context.storeSlug)) as Record<string, unknown>;
+        return full.categories;
+      });
       setCategories(menu.categories);
       setActiveCategory((current) =>
         menu.categories.some((category) => category.id === current)
@@ -2411,6 +2422,24 @@ export function PosShell() {
             <PosIcon name="cash" size={18} className="shrink-0 opacity-80" />
             Caixa
           </button>
+          {/* Entrada do que chegou e contagem, sem sair do balcão (1149). */}
+          <button
+            type="button"
+            aria-current={posView === 'estoque' ? 'true' : undefined}
+            onClick={() => setPosView('estoque')}
+            className="pos-rail-item min-w-28 shrink-0 !gap-2 max-lg:!hidden lg:min-w-0"
+          >
+            <PosIcon name="box" size={18} className="shrink-0 opacity-80" />
+            Estoque
+            {foraDoSite > 0 && (
+              <span
+                className="pos-num ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-red-500 px-1.5 text-xs font-extrabold text-white"
+                title={`${foraDoSite} fora do site`}
+              >
+                {foraDoSite}
+              </span>
+            )}
+          </button>
         </nav>
 
         <section className="overflow-y-auto p-2.5 max-lg:pb-40 lg:p-3">
@@ -2457,6 +2486,15 @@ export function PosShell() {
             />
           ) : posView === 'estafetas' ? (
             <EstafetasTab storeId={context.storeId} storeName={context.storeName} />
+          ) : posView === 'estoque' ? (
+            <EstoqueTab
+              supabase={supabase}
+              storeId={context.storeId}
+              storeName={context.storeName}
+              online={online}
+              categories={categories}
+              onGuardou={() => void refreshMenu()}
+            />
           ) : posView === 'delivery' ? (
             <OnlineOrdersTab
               storeName={context.storeName}
@@ -2912,6 +2950,7 @@ export function PosShell() {
             window.scrollTo({ top: 0 });
           }}
           onMais={() => setMaisOpen(true)}
+          alerta={foraDoSite > 0}
         />
       )}
       {maisOpen && (
@@ -2946,6 +2985,7 @@ export function PosShell() {
             setMaisOpen(false);
             void lockDevice();
           }}
+          foraDoSite={foraDoSite}
         />
       )}
 

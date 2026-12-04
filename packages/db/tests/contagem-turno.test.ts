@@ -298,9 +298,12 @@ describe("contagem do turno (1147)", () => {
       counted: 22,
       difference: 0,
     });
-    expect(report.sold).toEqual([
-      expect.objectContaining({ ingredient_id: carneId, qty: 3 }),
-    ]);
+    // Só os itens desta prova: o turno abre há um minuto na Matola, e a suite que
+    // correu antes pode ter vendido lá nesse minuto (queijo, carne da loja).
+    const vendidoNaProva = (report.sold as Array<{ ingredient_id: string }>).filter((line) =>
+      [carneId, paoId].includes(line.ingredient_id),
+    );
+    expect(vendidoNaProva).toEqual([expect.objectContaining({ ingredient_id: carneId, qty: 3 })]);
 
     const naCozinha = await kitchen.rpc("shift_stock_report", { p_cash_session_id: sessionId });
     expect(naCozinha.error?.message).toContain("stock_count_denied");

@@ -24,8 +24,9 @@ e **Custos (CMV)**.
    vêem tudo, com a etiqueta "Estoque 0 · Carne RAW", e podem vender — a pessoa ao balcão vê a cozinha.
 6. **Só baixa o que é contado.** Um item nunca contado (`track = false`) entra no custo mas não baixa nem esconde
    nada. Contar liga o controlo: a primeira contagem é o arranque.
-7. **Custo, ficha, nome e foto são do dono; contar, receber e lançar perda é do gerente.** O caixa marca
-   esgotado/disponível no POS (1061) e não mexe em saldos.
+7. **Custo, ficha, nome e foto são do dono; lançar perda e acertar é do gerente.** Contar e dar entrada do que
+   chegou também é do caixa, no POS (1147, 1149) — só itens já contados; ligar um item novo é do painel. O caixa
+   marca esgotado/disponível no POS (1061). Cada contagem e entrada vai ao dono por e-mail (1149).
 
 | Dado | Âmbito |
 |---|---|
@@ -53,8 +54,9 @@ produto mas **não** a do extra. Raro, e a contagem seguinte corrige. Registado 
 |---|---|
 | Ver o estoque da loja | `list_store_ingredients`, `list_ingredient_movements` |
 | Entrada, perda, ajuste | `adjust_store_ingredient` (`receive`, `waste`, `manual`, `count`) |
-| Contar (um ou a loja inteira) | `count_store_ingredients` — liga o controlo, corrige negativos, tudo-ou-nada |
-| Entrada de mercadoria em lote (1148) | `receive_store_ingredients` — soma, tudo-ou-nada, idempotente por `p_request_id`, guarda a entrega em `stock_receipts` |
+| Contar (um ou a loja inteira) | `count_store_ingredients` — liga o controlo, corrige negativos, tudo-ou-nada; desde a 1149 guarda a contagem em `stock_counts` (`spot`) e devolve `count_id` |
+| Entrada de mercadoria em lote (1148) | `receive_store_ingredients` — soma, tudo-ou-nada, idempotente por `p_request_id`, guarda a entrega em `stock_receipts`; desde a 1149 também o caixa da loja |
+| E-mail "Estoque actualizado" (1149) | `stock_update_report` — só `service_role`, chamado pela rota `/api/emails/send-stock-email` |
 | Aviso de "a acabar" | `set_ingredient_tracking` |
 | Item: nome, custo, unidade | `save_ingredient` (dono) |
 | Item: foto e grupo | `set_ingredient_details` (dono) |
@@ -84,8 +86,9 @@ Quem está no caixa conta o estoque na abertura e no fecho do turno, no POS, em 
 - **Guardar é dizer quanto há.** `record_shift_count` põe o saldo no contado, com movimento `count` ("Contagem de
   abertura/fecho do turno"), e guarda a contagem em `stock_counts` com o sistema, o contado e a diferença de cada
   item. Idempotente por `p_request_id`. Só conta itens já contados (`track`): ligar um item novo é do painel.
-- **Quando.** Ao abrir o turno, a folha abre sozinha, a menos que alguém tenha contado há menos de 30 minutos (a
-  troca de turno: quem saiu contou no fecho). Ao "Fechar turno", abre antes da gaveta, uma vez por turno. Há sempre
+- **Quando.** Ao abrir o turno, a folha abre sozinha, a menos que alguém tenha feito uma contagem de turno há menos
+  de 30 minutos (a troca de turno: quem saiu contou no fecho). Uma contagem rápida (`spot`, o separador Estoque ou o
+  painel) não dispensa a abertura: contar só o pão não é contar a loja. Ao "Fechar turno", abre antes da gaveta, uma vez por turno. Há sempre
   o botão "Contar estoque" e o "Contar depois" — a contagem nunca segura o caixa nem a venda (regra 1).
 - **O e-mail do fecho** ganha a secção "Estoque do turno" (`shift_stock_report`): por item, a abertura (deste turno
   ou, sem ela, a última contagem antes de abrir), o vendido, o que entrou e se perdeu, o esperado, o contado e a
@@ -112,6 +115,47 @@ cartão por preencher; o teclado físico também serve (algarismos, Enter, Backs
 
 A aba Estoque continua a abrir um item sozinho (histórico, entrada, perda, contagem de um só).
 
+## Estoque no POS e e-mail ao dono (1149)
+
+Sexta, 4 Dez: em Maputo o pão de brioche chegou à loja mas não ao sistema — o caixa não tinha onde dar entrada (a
+Entrada da 1148 era só do painel). O saldo foi a zero às 18:51 e o site escondeu os sete burgers e a batata frita até
+um cliente reclamar. Pedido do dono: uma secção de Estoque no POS para a equipa, e um e-mail a cada contagem.
+
+- **Separador "Estoque" no POS** ([estoque-tab.tsx](../../apps/web/app/(pos)/pos/estoque-tab.tsx)): na barra do PC,
+  a seguir a Caixa; no telemóvel, no "Mais". Acende-se a vermelho com o número de produtos que o site está a esconder
+  por falta de estoque (lido do mesmo `get_menu` do balcão, `ingredient_short`).
+- **O aviso diz o que falta e o que isso tira do site** — "Pão de Brioche: Classic Smash, Double Smash e mais 5" —
+  com o botão **Dar entrada do que chegou**, que abre a entrada com esses itens primeiro, marcados "Fora do site".
+- **Chegou mercadoria**: a folha de cartões da contagem do turno em modo entrada — o número **soma**, nota opcional
+  (fornecedor, guia). `receive_store_ingredients`, que desde a 1149 aceita o caixa da loja. Perda e acerto manual
+  continuam do gerente: são o que esconderia uma falta.
+- **Contar estoque**: uma contagem rápida (`record_shift_count`, `spot`), às cegas como a do turno.
+- Depois de guardar, o POS recarrega o cardápio e o aviso desaparece sozinho.
+
+**O e-mail "Estoque actualizado"** (chave `stock` nos e-mails do sistema; o dono desliga ou personaliza no painel)
+sai a cada contagem — abertura, fecho, rápida no POS, aba Contagem e contagem de um item no painel — e a cada entrada
+(POS, aba Entrada, entrada de um item). Vai sempre ao dono (`stores.owner_email`, senão `OWNER_EMAIL`, senão
+`settings.owner_email`).
+
+- *Contagem:* por item, a contagem anterior, o sistema, o contado e a diferença (as que não batem primeiro, com a
+  falta ao custo), e o que se vendeu, entrou e perdeu pelo meio; depois **todas as movimentações** desde a contagem
+  anterior que não são vendas (entradas, perdas, acertos, com quem as fez e a nota).
+- *Entrada:* item, quanto entrou, o antes e o depois, a nota e quem deu.
+- *Os dois* acabam com o que o site ainda esconde — ou "O site mostra tudo".
+
+A rota ([send-stock-email](../../apps/web/app/api/emails/send-stock-email/route.ts)) não é um relé: exige sessão, só
+quem fez a contagem pede o seu e-mail, só nos 30 minutos seguintes e uma vez (`stock.update_emailed` no
+`event_log`). O relatório (`stock_update_report`) é só do servidor, para o caixa não ler por ali o número do sistema
+(a contagem é às cegas). Best-effort: falhar o e-mail nunca desfaz a contagem nem segura o caixa (regra 1). A perda
+lançada sozinha no painel não manda e-mail; aparece nas movimentações da contagem seguinte.
+
+**Corrigido de caminho:** desde 23 Ago (88518d6) o cardápio do POS não se actualizava sozinho — a recarga passava o
+pedido inteiro à validação, que falhava, e o POS servia sempre a cache. Agora recarrega de facto.
+
+Regras sem ecrã em [lib/estoque/pos.ts](../../apps/web/lib/estoque/pos.ts) e
+[lib/estoque/email.ts](../../apps/web/lib/estoque/email.ts); ponta-a-ponta em
+[pos-estoque.spec.ts](../../e2e/pos-estoque.spec.ts) (só contra o Supabase local: mexe no estoque de Maputo).
+
 ## Auditoria, falhas e limites
 
 Eventos: `ingredient.low`, `ingredient.out` (uma vez, ao cruzar o zero), `ingredient.adjusted`,
@@ -125,7 +169,7 @@ registado e a contagem resolve. Custo por preencher aparece como tal, sem margem
 
 ## Testes, decisões e pendências
 
-Suites de BD: [estoque-unico](../../packages/db/tests/estoque-unico.test.ts) (1144: negativo, extras, contagem, 1 por venda, menu), [contagem-turno](../../packages/db/tests/contagem-turno.test.ts) (1147: às cegas, conferir, idempotência, lojas e perfis, relatório do turno), [entrada-mercadoria](../../packages/db/tests/entrada-mercadoria.test.ts) (1148: tudo ou nada, perfis e lojas, soma com rasto, repetir não soma), [recipes](../../packages/db/tests/recipes.test.ts), [stock-v2](../../packages/db/tests/stock-v2.test.ts), [item-availability](../../packages/db/tests/item-availability.test.ts) e [mesas](../../packages/db/tests/mesas.test.ts). Ecrã: [model.test.ts](../../apps/web/lib/estoque/__tests__/model.test.ts), [turno.test.ts](../../apps/web/lib/estoque/__tests__/turno.test.ts), [lancar.test.ts](../../apps/web/lib/estoque/__tests__/lancar.test.ts) e [estoque.spec.ts](../../e2e/estoque.spec.ts); POS: [menu-availability.test.ts](../../apps/web/lib/pos/__tests__/menu-availability.test.ts).
+Suites de BD: [estoque-unico](../../packages/db/tests/estoque-unico.test.ts) (1144: negativo, extras, contagem, 1 por venda, menu; 1149: o caixa dá entrada e o produto volta ao site, relatório do e-mail só do servidor, contagem do painel no e-mail), [contagem-turno](../../packages/db/tests/contagem-turno.test.ts) (1147: às cegas, conferir, idempotência, lojas e perfis, relatório do turno), [entrada-mercadoria](../../packages/db/tests/entrada-mercadoria.test.ts) (1148: tudo ou nada, perfis e lojas, soma com rasto, repetir não soma), [recipes](../../packages/db/tests/recipes.test.ts), [stock-v2](../../packages/db/tests/stock-v2.test.ts), [item-availability](../../packages/db/tests/item-availability.test.ts) e [mesas](../../packages/db/tests/mesas.test.ts). Ecrã: [model.test.ts](../../apps/web/lib/estoque/__tests__/model.test.ts), [turno.test.ts](../../apps/web/lib/estoque/__tests__/turno.test.ts), [lancar.test.ts](../../apps/web/lib/estoque/__tests__/lancar.test.ts), [pos.test.ts](../../apps/web/lib/estoque/__tests__/pos.test.ts), [email.test.ts](../../apps/web/lib/estoque/__tests__/email.test.ts), [stock-email-route.test.ts](../../apps/web/lib/email/__tests__/stock-email-route.test.ts), [estoque.spec.ts](../../e2e/estoque.spec.ts) e [pos-estoque.spec.ts](../../e2e/pos-estoque.spec.ts); POS: [menu-availability.test.ts](../../apps/web/lib/pos/__tests__/menu-availability.test.ts).
 
 Dados desta instalação (pão, queijo, carne por variante, frango, sobremesas, bebidas, extra Brisket; "Bacon" sai, é Macon) vêm na [1145](../../supabase/migrations/20261203120100_1145_estoque_e_fichas_desta_instalacao.sql), guardada pela marca — não copiar para outra instalação. A [1146](../../supabase/migrations/20261203120200_1146_contagem_de_abertura_maputo.sql) junta os itens e fichas da contagem de 3 Dez com as respostas do dono (queijo de pizza em porções, atum em latas, batata em saquinhos, 1 por extra, cheddar e Macon por contar) e carrega o saldo de Maputo: contagem da abertura menos o que se vendeu depois, uma vez só. O que falta confirmar com o cliente está em B-020.
 

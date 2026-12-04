@@ -49,6 +49,10 @@ const createdUserIds: string[] = [];
 const createdDeviceIds: string[] = [];
 const createdOrderIds: string[] = [];
 const createdIngredientIds: string[] = [];
+// Os saldos que este ficheiro mexe, como estavam: liga o controlo do queijo e
+// põe saldos a 20 — sem os repor, a suite seguinte (contagem-turno) via queijo
+// "vendido" que não esperava.
+let savedBalances: Array<{ store_id: string; ingredient_id: string; qty: number; track: boolean; low_qty: number }> = [];
 const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const PASSWORD = "Estoque-Unico-Teste-2026!";
 
@@ -204,6 +208,13 @@ beforeAll(async () => {
   cheeseId = await ingredientId("Queijo cheddar (fatia)");
   brisketId = await ingredientId("Brisket (porção)");
 
+  const { data: balances } = await admin
+    .from("store_ingredients")
+    .select("store_id,ingredient_id,qty,track,low_qty")
+    .in("store_id", [maputoStoreId, matolaStoreId])
+    .in("ingredient_id", [rawId, wagyuId, cheeseId, brisketId]);
+  savedBalances = balances ?? [];
+
   const { data: macon, error: maconError } = await admin
     .from("ingredients")
     .insert({ name: `Macon teste ${suffix}`, unit: "un", cost_cents: 2500 })
@@ -257,6 +268,9 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+  for (const { store_id, ingredient_id, ...balance } of savedBalances) {
+    await admin.from("store_ingredients").update(balance).eq("store_id", store_id).eq("ingredient_id", ingredient_id);
+  }
   for (const orderId of createdOrderIds) {
     await admin.from("orders").delete().eq("id", orderId);
   }
@@ -579,5 +593,116 @@ describe("listagem e detalhes", () => {
       p_group_name: "Carnes",
     });
     expect(gerente.error?.message).toContain("recipe_access_denied");
+  });
+});
+
+describe("estoque no POS (1149)", () => {
+  async function receive(client: SupabaseClient, storeId: string, qty: number, note: string | null = null) {
+    return client.rpc("receive_store_ingredients", {
+      p_store_id: storeId,
+      p_entries: [{ ingredient_id: wagyuId, qty }],
+      p_note: note,
+      p_request_id: crypto.randomUUID(),
+    });
+  }
+
+  async function count(qty: number, kind: "open" | "close" | "spot" = "spot") {
+    const { data, error } = await cashier.rpc("record_shift_count", {
+      p_store_id: maputoStoreId,
+      p_kind: kind,
+      p_counts: [{ ingredient_id: wagyuId, qty }],
+      p_request_id: crypto.randomUUID(),
+    });
+    if (error) throw new Error(`record_shift_count — ${error.message}`);
+    return data as { count_id: string };
+  }
+
+  it("o caixa dá entrada do que chegou, e o produto volta ao site", async () => {
+    await setIngredient(maputoStoreId, wagyuId, { qty: 0 });
+    const antes = await menuItems(anon, false);
+    const classicAntes = antes.find((item) => item.id === classicId)!;
+    expect(classicAntes.variants!.map((variant) => variant.name)).not.toContain("WAGYU");
+
+    const { data, error } = await receive(cashier, maputoStoreId, 12, "Entrega da tarde");
+    expect(error).toBeNull();
+    expect(data.received).toBe(1);
+    expect((await readIngredient(maputoStoreId, wagyuId)).qty).toBe(12);
+
+    const depois = await menuItems(anon, false);
+    expect(depois.find((item) => item.id === classicId)!.variants!.map((variant) => variant.name)).toContain("WAGYU");
+  });
+
+  it("o caixa não dá entrada noutra loja", async () => {
+    const { error } = await receive(cashier, matolaStoreId, 5);
+    expect(error?.message).toContain("store_access_denied");
+  });
+
+  it("o relatório do e-mail não se lê do POS: só o servidor", async () => {
+    const { count_id } = await count(20);
+    const pelo = await cashier.rpc("stock_update_report", { p_count_id: count_id });
+    expect(pelo.error).not.toBeNull();
+    const peloServidor = await admin.rpc("stock_update_report", { p_count_id: count_id });
+    expect(peloServidor.error).toBeNull();
+  });
+
+  it("a contagem diz de onde partiu, o que se vendeu, o que entrou e a diferença", async () => {
+    await setIngredient(maputoStoreId, wagyuId, { qty: 0 });
+    await count(10);
+
+    const total = await priceOf(classicId, classicWagyuVariantId);
+    const sale = await sell([{ menuItemId: classicId, qty: 3, variantId: classicWagyuVariantId }], total * 3);
+    expect(sale.error).toBeNull();
+    const entrada = await receive(cashier, maputoStoreId, 5, "Fornecedor");
+    expect(entrada.error).toBeNull();
+
+    // Sistema: 10 − 3 + 5 = 12. Contou-se 11: falta 1.
+    const { count_id } = await count(11);
+    const { data, error } = await admin.rpc("stock_update_report", { p_count_id: count_id });
+    expect(error).toBeNull();
+    expect(data).toMatchObject({ type: "count", kind: "spot", store_id: maputoStoreId, by_name: "Equipa Estoque caixa" });
+    const linha = (data.items as Array<Record<string, unknown>>).find((item) => item.ingredient_id === wagyuId)!;
+    expect(linha).toMatchObject({ opening: 10, sold: 3, orders: 1, received: 5, expected: 12, counted: 11, difference: -1 });
+    const entradas = (data.movements as Array<Record<string, unknown>>).filter((movement) => movement.reason === "receive");
+    expect(entradas).toHaveLength(1);
+    expect(entradas[0]).toMatchObject({ delta: 5, qty_after: 12, by_name: "Equipa Estoque caixa" });
+    expect((data.movements as Array<{ reason: string }>).some((movement) => movement.reason === "sale")).toBe(false);
+  });
+
+  it("a entrada vai no relatório com o antes, o depois, a nota e quem deu", async () => {
+    await setIngredient(maputoStoreId, wagyuId, { qty: 2 });
+    const entrada = await receive(cashier, maputoStoreId, 4, "Pão da manhã");
+    const { data, error } = await admin.rpc("stock_update_report", { p_receipt_id: entrada.data.receipt_id });
+    expect(error).toBeNull();
+    expect(data).toMatchObject({
+      type: "receipt",
+      note: "Pão da manhã",
+      by_name: "Equipa Estoque caixa",
+      store_id: maputoStoreId,
+      store_slug: "maputo",
+    });
+    expect(data.items[0]).toMatchObject({ qty: 4, qty_before: 2, qty_after: 6 });
+  });
+
+  it("a contagem do painel também vai ao e-mail; um item novo não tem diferença", async () => {
+    await setIngredient(maputoStoreId, wagyuId, { qty: 20 });
+    await setIngredient(maputoStoreId, brisketId, { qty: 3, track: false });
+    const { data: contagem, error: countError } = await manager.rpc("count_store_ingredients", {
+      p_store_id: maputoStoreId,
+      p_counts: [
+        { ingredient_id: wagyuId, qty: 18 },
+        { ingredient_id: brisketId, qty: 7 },
+      ],
+      p_note: "Contagem geral",
+    });
+    expect(countError).toBeNull();
+    expect(contagem).toMatchObject({ counted: 2, changed: 2, count_id: expect.any(String) });
+
+    const { data, error } = await admin.rpc("stock_update_report", { p_count_id: contagem.count_id });
+    expect(error).toBeNull();
+    expect(data).toMatchObject({ type: "count", kind: "spot", by_name: "Equipa Estoque gerente" });
+    const linhas = data.items as Array<Record<string, unknown>>;
+    expect(linhas.find((item) => item.ingredient_id === wagyuId)).toMatchObject({ expected: 20, counted: 18, difference: -2 });
+    // O brisket não era contado: a primeira contagem é o arranque, sem falta.
+    expect(linhas.find((item) => item.ingredient_id === brisketId)).toMatchObject({ expected: 7, counted: 7, difference: 0 });
   });
 });

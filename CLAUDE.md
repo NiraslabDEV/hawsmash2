@@ -120,7 +120,7 @@ Catálogo partilhado; preços efectivos, disponibilidade, numeração e operaç�
 |---|---|---|
 | `owner` | **todas** as lojas | tudo: definições, preços, equipa, anulações, consolidado |
 | `manager` | as suas lojas | operação completa da loja: aprovar, anular, caixa, sangria, estoque, cardápio |
-| `cashier` | a sua loja | vender, imprimir, receber, gaveta **em venda**, o seu caixa; aprovar/recusar pedidos online depois de conferir o comprovativo; marcar esgotado/disponível. **Não** anula venda paga (decisão do dono, 23 Set) |
+| `cashier` | a sua loja | vender, imprimir, receber, gaveta **em venda**, o seu caixa; aprovar/recusar pedidos online depois de conferir o comprovativo; marcar esgotado/disponível; contar e dar entrada de estoque no POS (1149). **Não** anula venda paga (decisão do dono, 23 Set) |
 | `kitchen` | a sua loja | ver pedidos e avançar preparo (em preparo → pronto). **Não vê dinheiro** — ainda não imposto na BD, B-116 |
 
 Imposto na BD, não no ecrã: `advance_order` por perfil e `confirm_payment` só do servidor (1097), `void_sale` só
@@ -183,6 +183,7 @@ Baixa transaccional na confirmação, reposição na anulação e custo históri
 **passa** e o saldo fica negativo (regra 1); site e WhatsApp escondem o que não se faz, o POS avisa e vende.
 Contagem do turno (1147): o caixa conta às cegas na abertura e no fecho; o e-mail do fecho diz o que não bate.
 Entrada e contagem no painel (1148): cartões com foto e teclado, como no caixa; uma entrega inteira entra num só guardar, sem somar duas vezes.
+Estoque no POS (1149): o caixa vê o que o site esconde, dá entrada do que chegou e conta; cada contagem e entrada (POS ou painel) vai ao dono por e-mail, com as movimentações.
 [Estoque, custos e contagens](docs/modulos/estoque.md).
 
 ---

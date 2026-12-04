@@ -8,6 +8,7 @@ import {
 } from "@/lib/cash/report";
 import { monthlyEmailHtml, monthlySubject } from "@/lib/reports/monthly";
 import { alertEmailHtml } from "@/lib/alerts/digest";
+import { stockUpdateEmail } from "@/lib/estoque/email";
 import type { SystemEmailKey } from "./system-catalog";
 
 /** Os mesmos renderers de produção, com dados de demonstração; nunca consulta clientes. */
@@ -135,5 +136,40 @@ export function systemPreviews(
         brandName,
       ),
     },
+    stock: stockUpdateEmail(
+      {
+        type: "count",
+        kind: "open",
+        id: "exemplo",
+        store_id: "exemplo",
+        store_name: storeName,
+        store_slug: "exemplo",
+        by_user_id: null,
+        by_name: "Equipa de exemplo",
+        created_at: opened,
+        items: [
+          {
+            ingredient_id: "exemplo",
+            name: "Item de exemplo",
+            unit: "un",
+            cost_cents: 0,
+            since: "2025-12-31T20:00:00Z",
+            opening: 20,
+            received: 10,
+            sold: 12,
+            orders: 9,
+            returned: 0,
+            wasted: 0,
+            adjusted: 0,
+            expected: 18,
+            counted: 18,
+            difference: 0,
+          },
+        ],
+        movements: [],
+      },
+      brandName,
+      [],
+    ),
   };
 }
