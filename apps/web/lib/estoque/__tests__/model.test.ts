@@ -12,6 +12,7 @@ import {
   makeableUnits,
   notaDoMovimento,
   parseQtyInput,
+  semNivelDeAviso,
   productsWithoutRecipe,
   stockErrorMessage,
   stockState,
@@ -269,5 +270,27 @@ describe('mensagens', () => {
       'Já existe um item com esse nome.',
     );
     expect(stockErrorMessage('boom')).toBe('Não foi possível guardar: boom');
+  });
+});
+
+describe('nível de aviso (5 Dez)', () => {
+  const items = [
+    item({ ingredient_id: 'raw', qty: 0, low_qty: 5 }),
+    item({ ingredient_id: 'pao', name: 'Pão', qty: 30, low_qty: 0 }),
+    item({ ingredient_id: 'coca', name: 'Coca', track: false, qty: 0, low_qty: 0 }),
+    item({ ingredient_id: 'velho', name: 'Velho', active: false, qty: 3, low_qty: 0 }),
+    item({ ingredient_id: 'neg', name: 'Batata', qty: -2, low_qty: 0 }),
+  ];
+
+  it('contado sem "Avisar quando ficar com" só avisa quando acaba', () => {
+    expect(semNivelDeAviso(items[1])).toBe(true);
+    expect(semNivelDeAviso(items[0])).toBe(false);
+    expect(semNivelDeAviso(items[2])).toBe(false);
+    expect(semNivelDeAviso(items[3])).toBe(false);
+  });
+
+  it('o filtro e o resumo contam o que falta configurar e o que acabou', () => {
+    expect(filterItems(items, { filter: 'sem_aviso' }).map((row) => row.ingredient_id)).toEqual(['pao', 'neg']);
+    expect(summarize(items)).toMatchObject({ acabados: 2, semAviso: 2 });
   });
 });

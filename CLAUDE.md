@@ -184,6 +184,7 @@ Baixa transaccional na confirmação, reposição na anulação e custo históri
 Contagem do turno (1147): o caixa conta às cegas na abertura e no fecho; o e-mail do fecho diz o que não bate.
 Entrada e contagem no painel (1148): cartões com foto e teclado, como no caixa; uma entrega inteira entra num só guardar, sem somar duas vezes.
 Estoque no POS (1149): o caixa vê o que o site esconde, dá entrada do que chegou e conta; cada contagem e entrada (POS ou painel) vai ao dono por e-mail, com as movimentações.
+Avisos (5 Dez): o Estoque acende amarelo (a acabar, pelo nível "Avisar quando ficar com") ou vermelho (acabou) no POS e no painel, e salta um aviso não modal, uma vez por item e estado em cada aparelho. A pedido da loja, o POS mostra a toda a equipa a quantidade de cada item: a contagem já não é às cegas na prática.
 [Estoque, custos e contagens](docs/modulos/estoque.md).
 
 ---
