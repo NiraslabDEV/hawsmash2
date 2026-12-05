@@ -62,11 +62,22 @@ const SECURITY_HEADERS = [
   { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(self)' },
 ];
 
+/**
+ * Fotos e logos em /public/assets: o telemóvel guarda-os uma semana e, depois
+ * disso, ainda os mostra enquanto confirma em fundo. Sem isto saíam com
+ * `max-age=0` e cada visita voltava a pedir tudo ao servidor nos EUA. Uma foto
+ * que muda leva nome novo (`-v2`), como já se faz, para não esperar a semana.
+ */
+const ASSET_CACHE = [{ key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=2592000' }];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
   async headers() {
-    return [{ source: '/:path*', headers: SECURITY_HEADERS }];
+    return [
+      { source: '/:path*', headers: SECURITY_HEADERS },
+      { source: '/assets/:path*', headers: ASSET_CACHE },
+    ];
   },
   // O POS compara esta versão com a de `/api/version` e recarrega-se quando há
   // deploy novo (lib/pos/app-update.ts).
@@ -75,6 +86,15 @@ const nextConfig = {
   },
   transpilePackages: ["@delivery/core", "@delivery/fiscal", "@delivery/payments", "@delivery/receipt", "@delivery/whatsapp"],
   images: {
+    // AVIF primeiro: nas fotos do cardápio pesa 30–50 % menos que o WebP
+    // (batata frita a 828 px: 41 KB contra 89 KB). Custa CPU só na primeira
+    // vez de cada tamanho, depois sai da cache do servidor. Precisa do `sharp`
+    // (dependência do web): sem ele o Next usa o squoosh, muito mais lento.
+    formats: ['image/avif', 'image/webp'],
+    // A foto optimizada fica 30 dias no telemóvel (o padrão eram 60 s, e cada
+    // visita voltava a perguntar ao servidor). As fotos novas têm nome novo:
+    // o upload gera um nome único e os assets mudam para `-v2`.
+    minimumCacheTTL: 60 * 60 * 24 * 30,
     // Fotos de produto vêm do Storage do Supabase do cliente (whitelabel);
     // o demo usa também assets locais (/assets/*) e, no protótipo, Unsplash.
     remotePatterns: [
