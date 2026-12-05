@@ -81,8 +81,10 @@ Quem está no caixa conta o estoque na abertura e no fecho do turno, no POS, em 
 ([contagem-turno.tsx](../../apps/web/app/(pos)/pos/contagem-turno.tsx)): toca no cartão, escreve o número no teclado,
 "OK" passa ao seguinte. Perfis: owner, manager e cashier da loja; a cozinha não conta.
 
-- **Às cegas.** O POS não mostra o número do sistema. Antes de guardar, `check_shift_count` diz quais cartões
-  não batem (não por quanto) para os contar outra vez; depois guarda-se como está.
+- **Às cegas na folha.** A folha de contar não mostra o número do sistema. Antes de guardar, `check_shift_count` diz
+  quais cartões não batem (não por quanto) para os contar outra vez; depois guarda-se como está. *Desde 5 Dez, a
+  pedido da loja, o separador Estoque do POS mostra a quantidade de cada item a toda a equipa* (ver "Avisos de
+  estoque"): a contagem deixou de ser às cegas na prática. Fica a conferência do servidor.
 - **Guardar é dizer quanto há.** `record_shift_count` põe o saldo no contado, com movimento `count` ("Contagem de
   abertura/fecho do turno"), e guarda a contagem em `stock_counts` com o sistema, o contado e a diferença de cada
   item. Idempotente por `p_request_id`. Só conta itens já contados (`track`): ligar um item novo é do painel.
@@ -129,7 +131,7 @@ um cliente reclamar. Pedido do dono: uma secção de Estoque no POS para a equip
 - **Chegou mercadoria**: a folha de cartões da contagem do turno em modo entrada — o número **soma**, nota opcional
   (fornecedor, guia). `receive_store_ingredients`, que desde a 1149 aceita o caixa da loja. Perda e acerto manual
   continuam do gerente: são o que esconderia uma falta.
-- **Contar estoque**: uma contagem rápida (`record_shift_count`, `spot`), às cegas como a do turno.
+- **Contar estoque**: uma contagem rápida (`record_shift_count`, `spot`), com a mesma folha da do turno.
 - Depois de guardar, o POS recarrega o cardápio e o aviso desaparece sozinho.
 
 **O e-mail "Estoque actualizado"** (chave `stock` nos e-mails do sistema; o dono desliga ou personaliza no painel)
@@ -155,6 +157,37 @@ pedido inteiro à validação, que falhava, e o POS servia sempre a cache. Agora
 Regras sem ecrã em [lib/estoque/pos.ts](../../apps/web/lib/estoque/pos.ts) e
 [lib/estoque/email.ts](../../apps/web/lib/estoque/email.ts); ponta-a-ponta em
 [pos-estoque.spec.ts](../../e2e/pos-estoque.spec.ts) (só contra o Supabase local: mexe no estoque de Maputo).
+
+## Avisos de estoque e quantidades no POS (5 Dez)
+
+Pedido da loja: dar por isso quando algo **está a acabar**, não só quando o site já o esconde, e ver no POS quanto
+há de cada item. Sem migration: lê-se `list_store_ingredients`, que já servia a qualquer perfil da loja.
+
+- **Dois níveis.** *Acabou* = contado e com saldo 0 ou abaixo, ou o que o site esconde (`ingredient_short` do
+  cardápio, mesmo com 50 g em casa). *A acabar* = contado, com nível de aviso (`store_ingredients.low_qty`,
+  "Avisar quando ficar com" no cartão do item no painel) e saldo nesse nível ou abaixo. Sem nível, o item só avisa
+  quando acaba. A regra é a mesma de `stockState`/`private.stock_level`.
+- **O Estoque acende.** No POS, o separador (PC) e o "Mais" (telemóvel) ficam vermelhos se algo acabou e amarelos se
+  algo está a acabar, com o número de itens. No painel, o mesmo no menu lateral, para dono e gerente, somando as
+  lojas que vê (cada uma com o seu nome no aviso).
+- **O aviso salta.** Um cartão colorido por cima do ecrã — POS em cima, painel no canto — com o que acabou primeiro,
+  "Ver estoque" e "OK". **Não é modal e não pára a venda** (regra 1). Salta uma vez por item e por estado em cada
+  aparelho: passar de "a acabar" a "acabou" salta outra vez; o item que volta a ter estoque esquece o aviso e avisa
+  na próxima. Os vistos ficam em `localStorage` (`hs_estoque_avisos_vistos:<pos:slug|painel:user>`). Quem já está
+  no Estoque não recebe o aviso: dá-se por visto. Por cima dos ecrãs de PIN nunca aparece.
+- **Quando se lê.** A cada minuto com o ecrã à vista, ao voltar ao ecrã e logo que alguém guarda estoque no mesmo
+  aparelho (evento `hs:estoque-mudou`). Falhar a leitura deixa o último estado e não diz nada a quem vende.
+- **Quantidades no POS.** O separador Estoque mostra "O que há na loja": cada item contado, com foto, quantidade e a
+  cor do estado, por grupo; os que ainda não são contados ficam numa linha no fim. Por cima, as listas "Acabou" (o
+  que não tira nada do site) e "A acabar", com a quantidade.
+- **Painel.** Os cartões pintam-se pelo estado; o resumo "Atenção" fica vermelho quando algo acabou; o filtro **Sem
+  aviso** e uma faixa mostram os itens contados sem nível de aviso — é o que o dono tem de preencher para o "a
+  acabar" funcionar (a 5 Dez, em Maputo, só 1 de 13 itens contados o tinha). O aviso abre
+  `/estoque?filtro=atencao&loja=<slug>`.
+
+Regras em [avisos.ts](../../apps/web/lib/estoque/avisos.ts) e [use-estoque.ts](../../apps/web/lib/estoque/use-estoque.ts);
+o cartão em [aviso-de-estoque.tsx](../../apps/web/components/estoque/aviso-de-estoque.tsx); ponta-a-ponta em
+[estoque-avisos.spec.ts](../../e2e/estoque-avisos.spec.ts) (POS no PC e no telemóvel, painel do gerente).
 
 ## Auditoria, falhas e limites
 

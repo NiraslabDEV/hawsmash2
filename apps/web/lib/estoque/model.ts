@@ -154,7 +154,15 @@ export function groupNames(items: (Pick<StockItem, 'group_name'> & Partial<Pick<
   return [...ordered, ...seen.filter((group) => group === OUTROS)];
 }
 
-export type StockFilter = 'todos' | 'atencao' | 'nao_contados';
+export type StockFilter = 'todos' | 'atencao' | 'nao_contados' | 'sem_aviso';
+
+/**
+ * Contado mas sem "Avisar quando ficar com": só avisa quando acaba, nunca
+ * antes (avisos de 5 Dez). É o que o dono tem de configurar.
+ */
+export function semNivelDeAviso(item: Pick<StockItem, 'active' | 'track' | 'low_qty'>): boolean {
+  return item.active && item.track && item.low_qty <= 0;
+}
 
 /**
  * Atenção = o que pede uma acção hoje: negativo, esgotado ou a acabar.
@@ -172,6 +180,7 @@ export function filterItems(
     const { state } = stockState(item);
     if (options.filter === 'atencao') return state === 'negativo' || state === 'esgotado' || state === 'baixo';
     if (options.filter === 'nao_contados') return state === 'nao_contado';
+    if (options.filter === 'sem_aviso') return semNivelDeAviso(item);
     return true;
   });
 }
@@ -184,6 +193,8 @@ export function summarize(items: StockItem[]) {
     contados: states.filter((state) => state !== 'nao_contado').length,
     atencao: states.filter((state) => state === 'negativo' || state === 'esgotado' || state === 'baixo').length,
     negativos: states.filter((state) => state === 'negativo').length,
+    acabados: states.filter((state) => state === 'negativo' || state === 'esgotado').length,
+    semAviso: active.filter(semNivelDeAviso).length,
     valorCents: active.reduce((total, item) => total + (item.track ? item.value_cents : 0), 0),
   };
 }

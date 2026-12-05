@@ -2,6 +2,8 @@
 
 import { formatMT, type Cents } from '@delivery/core';
 
+import type { TomDosAvisos } from '@/lib/estoque/avisos';
+
 import { PosIcon, type PosIconName } from './pos-icons';
 
 /**
@@ -32,7 +34,7 @@ export function MobileBar({
   onCart,
   onView,
   onMais,
-  alerta = false,
+  alerta = null,
 }: {
   posView: PosView;
   count: number;
@@ -41,8 +43,8 @@ export function MobileBar({
   onCart: () => void;
   onView: (view: PosView) => void;
   onMais: () => void;
-  /** O site esconde produtos por falta de estoque: o Estoque está no "Mais" (1149). */
-  alerta?: boolean;
+  /** Há estoque a acabar ou que acabou: o Estoque está no "Mais" (1149, avisos de 5 Dez). */
+  alerta?: TomDosAvisos;
 }) {
   const noMais = posView === 'estafetas' || posView === 'senhas' || posView === 'estoque';
   return (
@@ -97,7 +99,12 @@ export function MobileBar({
           <span className="relative">
             <PosIcon name="menu" size={22} />
             {alerta && (
-              <span aria-label="Há produtos fora do site" className="absolute -right-1.5 -top-1 h-2.5 w-2.5 rounded-full bg-red-500" />
+              <span
+                aria-label={alerta === 'acabou' ? 'Há estoque que acabou' : 'Há estoque a acabar'}
+                className={`absolute -right-1.5 -top-1 h-2.5 w-2.5 rounded-full ${
+                  alerta === 'acabou' ? 'bg-red-500' : 'bg-amber-400'
+                }`}
+              />
             )}
           </span>
           Mais
@@ -120,6 +127,8 @@ export function MaisSheet({
   onTrocaTurno,
   onLock,
   foraDoSite = 0,
+  tomEstoque = null,
+  resumoEstoque = '',
 }: {
   onClose: () => void;
   online: boolean;
@@ -133,6 +142,10 @@ export function MaisSheet({
   onLock: () => void;
   /** Produtos que o site esconde por falta de estoque (1149). */
   foraDoSite?: number;
+  /** A cor do estoque: acabou (vermelho) ou a acabar (amarelo). */
+  tomEstoque?: TomDosAvisos;
+  /** "1 acabou · 2 a acabar". */
+  resumoEstoque?: string;
 }) {
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center lg:hidden">
@@ -150,8 +163,14 @@ export function MaisSheet({
           <Opcao icon="ban" label="Esgotados" onClick={onEsgotados} />
           <Opcao
             icon="box"
-            label={foraDoSite > 0 ? `Estoque · ${foraDoSite} fora do site` : 'Estoque'}
-            alerta={foraDoSite > 0}
+            label={
+              foraDoSite > 0
+                ? `Estoque · ${foraDoSite} fora do site`
+                : resumoEstoque
+                  ? `Estoque · ${resumoEstoque}`
+                  : 'Estoque'
+            }
+            alerta={foraDoSite > 0 ? 'acabou' : tomEstoque}
             onClick={() => onView('estoque')}
           />
           <Opcao icon="lock" label="Bloquear · trocar" onClick={onLock} />
@@ -203,18 +222,24 @@ function Opcao({
   icon,
   label,
   onClick,
-  alerta = false,
+  alerta = null,
 }: {
   icon: PosIconName;
   label: string;
   onClick: () => void;
-  alerta?: boolean;
+  alerta?: TomDosAvisos;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`pos-btn !min-h-[4.5rem] !flex-col !gap-1.5 !rounded-[16px] !text-sm ${alerta ? '!border-red-400/60 !text-red-200' : ''}`}
+      className={`pos-btn !min-h-[4.5rem] !flex-col !gap-1.5 !rounded-[16px] !text-sm ${
+        alerta === 'acabou'
+          ? '!border-red-400/60 !bg-red-500/15 !text-red-100'
+          : alerta === 'a_acabar'
+            ? '!border-amber-300/60 !bg-amber-400/15 !text-amber-100'
+            : ''
+      }`}
     >
       <PosIcon name={icon} size={22} />
       {label}

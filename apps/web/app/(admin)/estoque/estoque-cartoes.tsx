@@ -76,14 +76,17 @@ export default function EstoqueCartoes({
   dados,
   aberto,
   setAberto,
+  filtroInicial,
 }: {
   dados: EstoqueDados;
   aberto: string | null;
   setAberto: (id: string | null) => void;
+  /** O aviso de estoque abre já em "Atenção". */
+  filtroInicial?: StockFilter;
 }) {
   const [busca, setBusca] = useState('');
   const [grupo, setGrupo] = useState<string | null>(null);
-  const [filtro, setFiltro] = useState<StockFilter>('todos');
+  const [filtro, setFiltro] = useState<StockFilter>(filtroInicial ?? 'todos');
   const [novo, setNovo] = useState(false);
   const [aviso, setAviso] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
@@ -127,11 +130,19 @@ export default function EstoqueCartoes({
           type="button"
           onClick={() => setFiltro('atencao')}
           className={`rounded-2xl border p-3 text-left hover:bg-white/[0.03] sm:p-4 ${
-            resumo.atencao > 0 ? 'border-[#e5a93c]/40 bg-[#e5a93c]/[0.06]' : 'border-white/[0.08]'
+            resumo.acabados > 0
+              ? 'border-red-400/50 bg-red-500/[0.10]'
+              : resumo.atencao > 0
+                ? 'border-[#e5a93c]/40 bg-[#e5a93c]/[0.06]'
+                : 'border-white/[0.08]'
           }`}
         >
           <span className="text-[10px] uppercase tracking-wide text-[#8b8378] sm:text-xs">Atenção</span>
-          <p className={`mt-1 text-xl font-black sm:text-2xl ${resumo.atencao > 0 ? 'text-[#e5a93c]' : 'text-white'}`}>
+          <p
+            className={`mt-1 text-xl font-black sm:text-2xl ${
+              resumo.acabados > 0 ? 'text-[#ffb0b0]' : resumo.atencao > 0 ? 'text-[#e5a93c]' : 'text-white'
+            }`}
+          >
             {resumo.atencao}
           </p>
           <span className="hidden text-xs text-[#8b8378] sm:block">
@@ -165,6 +176,11 @@ export default function EstoqueCartoes({
           <Chip active={filtro === 'nao_contados'} onClick={() => setFiltro('nao_contados')}>
             Por contar · {resumo.total - resumo.contados}
           </Chip>
+          {resumo.semAviso > 0 && (
+            <Chip active={filtro === 'sem_aviso'} onClick={() => setFiltro('sem_aviso')}>
+              Sem aviso · {resumo.semAviso}
+            </Chip>
+          )}
           <span className="mx-1 w-px shrink-0 bg-white/10" aria-hidden />
           <Chip active={grupo === null} onClick={() => setGrupo(null)}>
             Todos os grupos
@@ -176,6 +192,20 @@ export default function EstoqueCartoes({
           ))}
         </div>
       </section>
+
+      {resumo.semAviso > 0 && filtro !== 'sem_aviso' && (
+        <button
+          type="button"
+          onClick={() => setFiltro('sem_aviso')}
+          className="w-full rounded-2xl border border-[#e5a93c]/30 bg-[#e5a93c]/[0.06] px-4 py-3 text-left text-sm text-[#F3E4CE] hover:bg-[#e5a93c]/[0.10]"
+        >
+          <strong className="text-[#e5a93c]">
+            {resumo.semAviso} {resumo.semAviso === 1 ? 'item contado não tem' : 'itens contados não têm'} nível de aviso.
+          </strong>{' '}
+          Só avisam quando acabam, não antes. Abre cada um e põe em “Avisar quando ficar com” o número em que queres
+          ser avisado.
+        </button>
+      )}
 
       {visiveis.length === 0 && (
         <p className="rounded-2xl border border-white/[0.08] px-4 py-8 text-center text-sm text-[#8b8378]">
@@ -232,13 +262,23 @@ export default function EstoqueCartoes({
   );
 }
 
+// A cor do cartão diz o estado de longe (avisos de 5 Dez): vermelho acabou, amarelo a acabar.
+const CARTAO_TOM: Record<'muted' | 'ok' | 'warn' | 'danger', string> = {
+  muted: 'border-white/[0.08] bg-[#17130f]',
+  ok: 'border-white/[0.08] bg-[#17130f]',
+  warn: 'border-[#e5a93c]/70 bg-[#2a2010] shadow-[0_0_0_1px_rgba(229,169,60,0.25)]',
+  danger: 'border-red-400/70 bg-[#2a1111] shadow-[0_0_0_1px_rgba(248,113,113,0.25)]',
+};
+
 function CartaoItem({ item, onOpen }: { item: StockItem; onOpen: () => void }) {
   const usos = item.recipe_uses + item.addon_uses;
+  const tom = stockState(item).tone;
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="group flex flex-col overflow-hidden rounded-3xl border border-white/[0.08] bg-[#17130f] text-left transition hover:-translate-y-0.5 hover:border-[#e5a93c]/50 hover:shadow-[0_12px_30px_rgba(0,0,0,0.35)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#e5a93c]"
+      data-tom={tom}
+      className={`group flex flex-col overflow-hidden rounded-3xl border text-left transition hover:-translate-y-0.5 hover:border-[#e5a93c]/50 hover:shadow-[0_12px_30px_rgba(0,0,0,0.35)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#e5a93c] ${CARTAO_TOM[tom]}`}
     >
       <span className="relative block aspect-[4/3] bg-[radial-gradient(circle_at_50%_40%,#2a2118,#120f0c)]">
         <Foto src={item.photo_url} name={item.name} className="h-full w-full" />

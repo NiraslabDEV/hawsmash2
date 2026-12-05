@@ -18,7 +18,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { createClient } from '@/utils/supabase/client';
-import type { Addon, Product, RecipeLine, StockItem, Variant } from '@/lib/estoque/model';
+import type { Addon, Product, RecipeLine, StockFilter, StockItem, Variant } from '@/lib/estoque/model';
+import { avisarQueEstoqueMudou } from '@/lib/estoque/use-estoque';
 
 import CmvSection from './cmv-section';
 import EstoqueCartoes from './estoque-cartoes';
@@ -68,11 +69,15 @@ export default function EstoquePage() {
   const [erro, setErro] = useState<string | null>(null);
   const [produtoAberto, setProdutoAberto] = useState<string | null>(null);
   const [itemAberto, setItemAberto] = useState<string | null>(null);
+  const [filtroPedido, setFiltroPedido] = useState<StockFilter | undefined>(undefined);
 
   // Ligação directa do Cardápio: /estoque?aba=ficha&produto=<id>. Lido à mão
   // para a página não precisar de um Suspense só por causa dos parâmetros.
+  // O aviso de estoque abre /estoque?filtro=atencao&loja=<slug>.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const filtro = params.get('filtro');
+    if (filtro === 'atencao' || filtro === 'sem_aviso' || filtro === 'nao_contados') setFiltroPedido(filtro);
     const pedida = params.get('aba');
     if (ABAS.some(([valor]) => valor === pedida)) setAba(pedida as Aba);
     const produto = params.get('produto');
@@ -94,7 +99,9 @@ export default function EstoquePage() {
         return;
       }
       setStores(storeRows as Store[]);
-      setStoreId((current) => current ?? (storeRows[0] as Store).id);
+      const pedida = new URLSearchParams(window.location.search).get('loja');
+      const daLigacao = (storeRows as Store[]).find((store) => store.slug === pedida);
+      setStoreId((current) => current ?? daLigacao?.id ?? (storeRows[0] as Store).id);
 
       const userId = session.session?.user.id;
       if (userId) {
@@ -129,6 +136,8 @@ export default function EstoquePage() {
     } else {
       setErro(null);
       setItems((stock.data ?? []) as StockItem[]);
+      // O menu e o aviso do painel acompanham o que se acabou de guardar.
+      avisarQueEstoqueMudou();
     }
     if (!recipeList.error) setRecipes((recipeList.data ?? []) as RecipeLine[]);
     if (!productList.error) {
@@ -252,7 +261,13 @@ export default function EstoquePage() {
       {dados && !loading && (
         <>
           {aba === 'estoque' && (
-            <EstoqueCartoes dados={dados} aberto={itemAberto} setAberto={setItemAberto} />
+            <EstoqueCartoes
+              key={`${dados.storeId}-${filtroPedido ?? ''}`}
+              dados={dados}
+              aberto={itemAberto}
+              setAberto={setItemAberto}
+              filtroInicial={filtroPedido}
+            />
           )}
           {aba === 'ficha' && (
             <FichaCartoes dados={dados} aberto={produtoAberto} setAberto={setProdutoAberto} />

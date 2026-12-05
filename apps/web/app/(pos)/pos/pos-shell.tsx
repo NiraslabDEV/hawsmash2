@@ -59,7 +59,10 @@ import { CaixaTab } from './caixa-tab';
 import { PosIcon, type PosIconName } from './pos-icons';
 import { MaisSheet, MobileBar, type PosView } from './mobile-bar';
 import { EstoqueTab } from './estoque-tab';
-import { produtosForaDoSite } from '@/lib/estoque/pos';
+import { faltasNoSite, produtosForaDoSite } from '@/lib/estoque/pos';
+import { resumoDosAvisos } from '@/lib/estoque/avisos';
+import { avisarQueEstoqueMudou, useEstoque } from '@/lib/estoque/use-estoque';
+import { AvisoDeEstoquePopup } from '@/components/estoque/aviso-de-estoque';
 import { AvailabilityPanel } from './availability-panel';
 import { useNewOrderAlert } from './use-new-order-alert';
 import { useScreenWakeLock } from './use-screen-wake-lock';
@@ -430,6 +433,26 @@ export function PosShell() {
   const [reprintPending, setReprintPending] = useState(false);
   const [reprintFeedback, setReprintFeedback] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
+  // Avisos de estoque (5 Dez): o separador acende a amarelo (a acabar) ou a
+  // vermelho (acabou) e salta um aviso por cima do ecrã. Lê-se o estoque da
+  // loja a cada minuto e logo que alguém guarda; falhar não toca na venda.
+  const nomesEmFalta = useMemo(() => faltasNoSite(categories).map((falta) => falta.item), [categories]);
+  const lojaDoEstoque = useMemo(
+    () => (context ? [{ storeId: context.storeId, nome: context.storeName }] : []),
+    [context],
+  );
+  const estoque = useEstoque({
+    supabase,
+    lojas: lojaDoEstoque,
+    ambito: `pos:${context?.storeSlug ?? ''}`,
+    faltas: lojaDoEstoque[0] ? { loja: lojaDoEstoque[0], nomes: nomesEmFalta } : undefined,
+    enabled: Boolean(context) && online,
+  });
+  const { porMostrar: avisosPorMostrar, dispensar: dispensarAvisos } = estoque;
+  // Quem está no separador Estoque já está a ver tudo: o aviso dá-se por visto.
+  useEffect(() => {
+    if (posView === 'estoque' && avisosPorMostrar.length > 0) dispensarAvisos();
+  }, [posView, avisosPorMostrar.length, dispensarAvisos]);
   /**
    * O dia de trabalho que ficou por fechar, ou null (1128). Com ele, o POS leva
    * ao fecho do dia antes de vender. Sem rede ou sem resposta fica null: a falta
@@ -2427,16 +2450,25 @@ export function PosShell() {
             type="button"
             aria-current={posView === 'estoque' ? 'true' : undefined}
             onClick={() => setPosView('estoque')}
-            className="pos-rail-item min-w-28 shrink-0 !gap-2 max-lg:!hidden lg:min-w-0"
+            title={estoque.avisos.length > 0 ? resumoDosAvisos(estoque.avisos) : undefined}
+            data-estoque={estoque.tom ?? undefined}
+            className={`pos-rail-item min-w-28 shrink-0 !gap-2 max-lg:!hidden lg:min-w-0 ${
+              estoque.tom === 'acabou'
+                ? '!bg-red-500/15 !text-red-100 ring-1 ring-inset ring-red-400/50'
+                : estoque.tom === 'a_acabar'
+                  ? '!bg-amber-400/15 !text-amber-100 ring-1 ring-inset ring-amber-300/50'
+                  : ''
+            }`}
           >
             <PosIcon name="box" size={18} className="shrink-0 opacity-80" />
             Estoque
-            {foraDoSite > 0 && (
+            {estoque.avisos.length > 0 && (
               <span
-                className="pos-num ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-red-500 px-1.5 text-xs font-extrabold text-white"
-                title={`${foraDoSite} fora do site`}
+                className={`pos-num ml-auto grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-extrabold ${
+                  estoque.tom === 'acabou' ? 'bg-red-500 text-white' : 'bg-amber-400 text-[#2a1710]'
+                }`}
               >
-                {foraDoSite}
+                {estoque.avisos.length}
               </span>
             )}
           </button>
@@ -2493,7 +2525,13 @@ export function PosShell() {
               storeName={context.storeName}
               online={online}
               categories={categories}
-              onGuardou={() => void refreshMenu()}
+              itens={estoque.itens[context.storeId] ?? []}
+              avisos={estoque.avisos}
+              lido={estoque.lido}
+              onGuardou={() => {
+                void refreshMenu();
+                avisarQueEstoqueMudou();
+              }}
             />
           ) : posView === 'delivery' ? (
             <OnlineOrdersTab
@@ -2950,7 +2988,21 @@ export function PosShell() {
             window.scrollTo({ top: 0 });
           }}
           onMais={() => setMaisOpen(true)}
-          alerta={foraDoSite > 0}
+          alerta={estoque.tom}
+        />
+      )}
+      {pinConfigured && !locked && posView !== 'estoque' && (
+        <AvisoDeEstoquePopup
+          avisos={estoque.porMostrar}
+          dica="Quando chegar, dá entrada no Estoque. Se não há, avisa o gerente."
+          onVer={() => {
+            estoque.dispensar();
+            setMaisOpen(false);
+            setPosView('estoque');
+            window.scrollTo({ top: 0 });
+          }}
+          onOk={estoque.dispensar}
+          className="left-1/2 top-[4.25rem] -translate-x-1/2"
         />
       )}
       {maisOpen && (
@@ -2986,6 +3038,8 @@ export function PosShell() {
             void lockDevice();
           }}
           foraDoSite={foraDoSite}
+          tomEstoque={estoque.tom}
+          resumoEstoque={resumoDosAvisos(estoque.avisos)}
         />
       )}
 
