@@ -24,6 +24,8 @@ const rawMenuVariantSchema = z.object({
   price_cents: z.number().int().nonnegative(),
   photo_url: z.string().nullable().optional(),
   is_default: z.boolean().optional(),
+  // Itens de estoque contados que não chegam para esta variante (1144).
+  ingredient_short: z.array(z.string()).optional(),
 });
 
 // Os extras ("Queijo", "Bacon") são os adicionais do produto (menu_addons).
@@ -51,6 +53,9 @@ const rawMenuItemSchema = z.object({
   is_upsell: z.boolean().optional(),
   variants: z.array(rawMenuVariantSchema).optional(),
   addons: z.array(rawMenuAddonSchema).optional(),
+  // O que falta na contagem para fazer uma unidade (1144). Só no cardápio do
+  // balcão: o site nem chega a ver o produto.
+  ingredient_short: z.array(z.string()).optional(),
 });
 
 const rawMenuCategorySchema = z.object({
@@ -94,6 +99,14 @@ export function posItemAvailability(item: PosMenuItem): PosItemAvailability {
   const tracked = item.track_stock === true && typeof item.stock_qty === 'number';
   if (item.available === false || (tracked && (item.stock_qty as number) <= 0)) {
     return { sellable: false, badge: 'ESGOTADO' };
+  }
+  // DECISÃO (1144): a contagem a zero avisa mas não bloqueia — pode haver
+  // carne que a contagem não viu, e a venda nunca pára (regra 1). O saldo
+  // fica negativo e o painel pede a contagem.
+  const short = item.ingredient_short ?? [];
+  if (short.length > 0) {
+    const more = short.length > 1 ? ` +${short.length - 1}` : '';
+    return { sellable: true, badge: `Estoque 0 · ${short[0]}${more}` };
   }
   if (tracked) {
     return { sellable: true, badge: `Restam ${item.stock_qty}` };

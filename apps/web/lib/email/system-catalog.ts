@@ -79,6 +79,15 @@ export const SYSTEM_EMAILS = [
     scope: "global",
     description: "Avisos de operação emitidos pelo monitor do sistema.",
   },
+  {
+    key: "stock",
+    name: "Estoque actualizado",
+    audience: "Dono",
+    when: "A cada contagem ou entrada de mercadoria no POS",
+    scope: "store",
+    description:
+      "O que foi contado ou entrou, por quem, as diferenças e as movimentações desde a contagem anterior.",
+  },
 ] as const;
 export type SystemEmailKey = (typeof SYSTEM_EMAILS)[number]["key"];
 export const systemEmailKeySchema = z.enum([
@@ -91,6 +100,7 @@ export const systemEmailKeySchema = z.enum([
   "digest",
   "monthly",
   "alerts",
+  "stock",
 ]);
 export const systemTemplateSchema = z
   .object({

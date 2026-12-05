@@ -566,15 +566,15 @@ describe("F6 — gestão de estoque no painel", () => {
     expect(movements.data.movements[0].item_name).toBe("Classic Smash");
   });
 
-  it("liga e desliga o controlo de stock por loja", async () => {
+  it("já não liga o estoque por produto (1144), mas desliga", async () => {
+    // Um estoque só: o produto conta-se pelos itens de estoque e pela ficha.
     const enabled = await manager.rpc("set_stock_tracking", {
       p_store_id: maputoStoreId,
       p_menu_item_id: itemId,
       p_track_stock: true,
       p_low_stock_qty: 3,
     });
-    expect(enabled.error).toBeNull();
-    expect(enabled.data).toMatchObject({ track_stock: true, low_stock_qty: 3 });
+    expect(enabled.error?.message).toContain("product_stock_retired");
 
     const disabled = await manager.rpc("set_stock_tracking", {
       p_store_id: maputoStoreId,

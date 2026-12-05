@@ -120,7 +120,7 @@ Catálogo partilhado; preços efectivos, disponibilidade, numeração e operaç�
 |---|---|---|
 | `owner` | **todas** as lojas | tudo: definições, preços, equipa, anulações, consolidado |
 | `manager` | as suas lojas | operação completa da loja: aprovar, anular, caixa, sangria, estoque, cardápio |
-| `cashier` | a sua loja | vender, imprimir, receber, gaveta **em venda**, o seu caixa; aprovar/recusar pedidos online depois de conferir o comprovativo; marcar esgotado/disponível. **Não** anula venda paga (decisão do dono, 23 Set) |
+| `cashier` | a sua loja | vender, imprimir, receber, gaveta **em venda**, o seu caixa; aprovar/recusar pedidos online depois de conferir o comprovativo; marcar esgotado/disponível; contar e dar entrada de estoque no POS (1149). **Não** anula venda paga (decisão do dono, 23 Set) |
 | `kitchen` | a sua loja | ver pedidos e avançar preparo (em preparo → pronto). **Não vê dinheiro** — ainda não imposto na BD, B-116 |
 
 Imposto na BD, não no ecrã: `advance_order` por perfil e `confirm_payment` só do servidor (1097), `void_sale` só
@@ -177,8 +177,14 @@ com `kind = 'fiscal'` (bridge nova). [Escritório](docs/modulos/escritorio.md).
 
 ## 10. ESTOQUE (por loja)
 
-Produto final por loja; ingredientes e ficha técnica por produto/variante.
-Baixa transaccional na confirmação, reposição na anulação e custo histórico em centavos.
+**Um estoque só (1144):** itens de estoque por loja; a ficha técnica do produto, da variante e do extra diz o
+que cada venda tira. Bebida e sobremesa contam 1 por venda. Não há saldo por produto nem "Controlar estoque".
+Baixa transaccional na confirmação, reposição na anulação e custo histórico em centavos. Sem estoque a venda
+**passa** e o saldo fica negativo (regra 1); site e WhatsApp escondem o que não se faz, o POS avisa e vende.
+Contagem do turno (1147): o caixa conta às cegas na abertura e no fecho; o e-mail do fecho diz o que não bate.
+Entrada e contagem no painel (1148): cartões com foto e teclado, como no caixa; uma entrega inteira entra num só guardar, sem somar duas vezes.
+Estoque no POS (1149): o caixa vê o que o site esconde, dá entrada do que chegou e conta; cada contagem e entrada (POS ou painel) vai ao dono por e-mail, com as movimentações.
+Avisos (5 Dez): o Estoque acende amarelo (a acabar, pelo nível "Avisar quando ficar com") ou vermelho (acabou) no POS e no painel, e salta um aviso não modal, uma vez por item e estado em cada aparelho. A pedido da loja, o POS mostra a toda a equipa a quantidade de cada item: a contagem já não é às cegas na prática.
 [Estoque, custos e contagens](docs/modulos/estoque.md).
 
 ---
@@ -206,6 +212,7 @@ do balcão. Entra como o estafeta, com telefone + PIN e token opaco. Mini POS (1
 da loja, muda de mesa, pede a conta, reimprime e marca esgotado; cobra só com autorização (`waiters.can_charge`) e
 **nunca em notas**, porque a gaveta não sabe o que está na mão dele. Desconto e venda sem mesa ficam no POS.
 Conta da mesa (1128, 1129): vive até ao fecho do dia, não até à meia-noite. Nome, telefone e característica são da conta.
+Conta por pagar (1151): "Imprimir conta" põe no balcão um resumo com preços e total, marcado "NÃO É RECIBO" — não fecha nada; o recibo sai no FECHAR CONTA.
 [Pedidos](docs/modulos/pedidos.md) · [mesas](docs/modulos/mesas.md) · [garçons](docs/modulos/garcons.md) · [estafetas](docs/modulos/estafetas.md).
 
 ---

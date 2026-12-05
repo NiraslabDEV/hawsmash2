@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { parseMarketingConfig } from './marketing-config';
 import { marketingAllowedOn } from './surfaces';
 import {
   consentDecided,
@@ -15,7 +16,7 @@ import {
 } from './track';
 
 /**
- * Carrega a config de marketing (do /api/menu → marketing) e, havendo
+ * Carrega a config de marketing (da /api/marketing) e, havendo
  * consentimento, inicializa GTM/GA4/Meta/Ads. Renderiza o banner de consentimento.
  * Colocado dentro do QueryClientProvider (ver app/providers.tsx).
  */
@@ -25,18 +26,21 @@ export function AnalyticsProvider() {
   // TVs, KDS e POS: sem aviso de cookies e sem etiquetas (ver ./surfaces.ts).
   const permitido = marketingAllowedOn(usePathname());
 
+  // Só as etiquetas: pedir a /api/menu inteira aqui fazia o cardápio duas vezes
+  // em cada visita, na mesma rede lenta das fotos.
   const { data } = useQuery({
-    queryKey: ['menu'],
+    queryKey: ['marketing-config'],
     queryFn: async () => {
-      const res = await fetch('/api/menu');
-      if (!res.ok) throw new Error('menu fetch failed');
+      const res = await fetch('/api/marketing');
+      if (!res.ok) throw new Error('marketing fetch failed');
       return res.json();
     },
     staleTime: 5 * 60_000,
     enabled: permitido,
   });
 
-  const config: MarketingConfig | null = data?.marketing ?? null;
+  // Memorizado: um objecto novo a cada render voltava a correr o initTracking.
+  const config: MarketingConfig | null = useMemo(() => parseMarketingConfig(data?.marketing), [data]);
   // Há algo configurado? Se não, nem mostramos o banner.
   const hasAnyTag =
     !!config &&

@@ -255,16 +255,15 @@ describe("ficha técnica — consumo por variante", () => {
 });
 
 describe("ficha técnica — falta de matéria-prima", () => {
-  it("sem carne WAGYU a venda inteira é recusada e nada é descontado", async () => {
+  it("sem carne WAGYU contada a venda passa e o saldo fica negativo (1144)", async () => {
     await setIngredient(maputoStoreId, wagyuId, { qty: 0 });
 
+    // Regra 1: uma contagem atrasada não pára o balcão. A venda desconta tudo
+    // o que a ficha diz — a carne fica a -1, que no painel quer dizer "conta já".
     const result = await sell([{ menuItemId: classicId, qty: 1, variantId: classicWagyuVariantId }], 40000);
-    expect(result.error).not.toBeNull();
-    expect(result.error?.message).toContain("out_of_ingredient");
-
-    // O queijo é da mesma venda: se tivesse saído, a transacção não teria
-    // revertido e o inventário ficaria a mentir.
-    expect(await readIngredient(maputoStoreId, cheeseId)).toBe(20);
+    expect(result.error).toBeNull();
+    expect(await readIngredient(maputoStoreId, wagyuId)).toBe(-1);
+    expect(await readIngredient(maputoStoreId, cheeseId)).toBe(19);
   });
 
   it("ingrediente com track desligado não trava a venda", async () => {

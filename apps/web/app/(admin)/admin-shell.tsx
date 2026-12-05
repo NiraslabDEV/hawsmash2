@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -14,6 +14,9 @@ import {
   type StaffRole,
 } from '@/lib/admin/nav';
 import { createClient } from '@/utils/supabase/client';
+import { resumoDosAvisos } from '@/lib/estoque/avisos';
+import { useEstoque } from '@/lib/estoque/use-estoque';
+import { AvisoDeEstoquePopup } from '@/components/estoque/aviso-de-estoque';
 
 // ─── Ícones (SVG inline, leves) ───────────────────────────────────────────────
 function Icon({ name }: { name: string }) {
@@ -60,8 +63,29 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [badge, setBadge] = useState<number | null>(null);
   // O interruptor real é por loja (stores.accepting_orders, CLAUDE §5.6); o do
   // singleton `settings` não fecha nada e já não se mostra.
-  const [storesOpen, setStoresOpen] = useState<Array<{ short_name: string; accepting_orders: boolean }> | null>(null);
+  const [storesOpen, setStoresOpen] = useState<Array<{ id: string; slug: string; short_name: string; accepting_orders: boolean }> | null>(null);
   const [role, setRole] = useState<StaffRole | null>(null);
+
+  // Avisos de estoque (5 Dez): o Estoque do menu acende a amarelo (a acabar)
+  // ou a vermelho (acabou), e salta um aviso por cima do ecrã — para quem gere
+  // o estoque (dono e gerente), em todas as lojas que vê.
+  const supabaseEstoque = useMemo(() => createClient(), []);
+  const geresEstoque = role === 'owner' || role === 'manager';
+  const lojasDoEstoque = useMemo(
+    () => (geresEstoque ? (storesOpen ?? []).map((loja) => ({ storeId: loja.id, nome: loja.short_name })) : []),
+    [geresEstoque, storesOpen],
+  );
+  const estoque = useEstoque({
+    supabase: supabaseEstoque,
+    lojas: lojasDoEstoque,
+    ambito: `painel:${user?.id ?? ''}`,
+    enabled: geresEstoque && lojasDoEstoque.length > 0,
+  });
+  const { porMostrar: avisosPorMostrar, dispensar: dispensarAvisos } = estoque;
+  // No próprio Estoque já se vê tudo: o aviso dá-se por visto.
+  useEffect(() => {
+    if (pathname.startsWith('/estoque') && avisosPorMostrar.length > 0) dispensarAvisos();
+  }, [pathname, avisosPorMostrar.length, dispensarAvisos]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -88,8 +112,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       supabase.rpc('get_order_stats').then(({ data }) => {
         if (data) setBadge((data.ativos ?? 0) + (data.aguarda_pagamento ?? 0));
       });
-      supabase.from('stores').select('short_name,accepting_orders').eq('active', true).order('sort')
-        .then(({ data }) => { if (data) setStoresOpen(data as Array<{ short_name: string; accepting_orders: boolean }>); });
+      supabase.from('stores').select('id,slug,short_name,accepting_orders').eq('active', true).order('sort')
+        .then(({ data }) => { if (data) setStoresOpen(data as Array<{ id: string; slug: string; short_name: string; accepting_orders: boolean }>); });
     }
     checkAuth();
   }, [router]);
@@ -143,14 +167,22 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
         {ADMIN_NAV.filter((item) => !role || item.roles.includes(role)).map((item) => {
           const active = pathname === item.href;
+          // O Estoque acende com a cor do pior estado (5 Dez).
+          const tomEstoque = item.href === '/estoque' ? estoque.tom : null;
           return (
             <Link
               key={item.href}
               href={item.href}
+              title={tomEstoque ? resumoDosAvisos(estoque.avisos) : undefined}
+              data-estoque={tomEstoque ?? undefined}
               className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
-                active
-                  ? 'bg-[#F5A623]/[0.12] text-[#F5A623] border-l-[3px] border-[#F5A623] shadow-[inset_0_0_16px_rgba(245,166,35,0.08)]'
-                  : 'border-l-[3px] border-transparent text-[#C9BCAC] hover:bg-white/[0.06] hover:text-white'
+                tomEstoque === 'acabou'
+                  ? 'border-l-[3px] border-red-400 bg-red-500/15 text-red-100 hover:bg-red-500/25'
+                  : tomEstoque === 'a_acabar'
+                    ? 'border-l-[3px] border-amber-300 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25'
+                    : active
+                      ? 'bg-[#F5A623]/[0.12] text-[#F5A623] border-l-[3px] border-[#F5A623] shadow-[inset_0_0_16px_rgba(245,166,35,0.08)]'
+                      : 'border-l-[3px] border-transparent text-[#C9BCAC] hover:bg-white/[0.06] hover:text-white'
               }`}
             >
               <Icon name={item.icon} />
@@ -158,6 +190,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               {item.badge && badge != null && badge > 0 && (
                 <span className="min-w-[20px] h-5 px-1.5 grid place-items-center rounded-full text-[11px] font-bold bg-[#F5A623] text-[#2A1710]">
                   {badge}
+                </span>
+              )}
+              {tomEstoque && (
+                <span
+                  className={`min-w-[20px] h-5 px-1.5 grid place-items-center rounded-full text-[11px] font-bold ${
+                    tomEstoque === 'acabou' ? 'bg-red-500 text-white' : 'bg-amber-400 text-[#2A1710]'
+                  }`}
+                >
+                  {estoque.avisos.length}
                 </span>
               )}
             </Link>
@@ -196,6 +237,18 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
       {/* Sidebar desktop */}
       <div className="hidden lg:block fixed inset-y-0 left-0 z-30">{Sidebar}</div>
+
+      <AvisoDeEstoquePopup
+        avisos={pathname.startsWith('/estoque') ? [] : estoque.porMostrar}
+        dica="Encomenda antes que acabe. Em cada item do Estoque defines quando avisar (“Avisar quando ficar com”)."
+        onVer={() => {
+          const loja = storesOpen?.find((s) => s.id === estoque.porMostrar[0]?.storeId);
+          estoque.dispensar();
+          router.push(`/estoque?filtro=atencao${loja ? `&loja=${loja.slug}` : ''}`);
+        }}
+        onOk={estoque.dispensar}
+        className="bottom-4 left-1/2 -translate-x-1/2 lg:left-auto lg:right-6 lg:translate-x-0"
+      />
 
       {/* Drawer mobile */}
       {drawerOpen && (

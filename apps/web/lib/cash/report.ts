@@ -134,7 +134,11 @@ function soldEmailHtml(sold: CashSold | null | undefined): string {
   return `${title}<table style="width:100%;border-collapse:collapse">${rows.map(([label, value]) => `<tr><td style="${cell}">${label}</td><td style="${cell};text-align:right;white-space:nowrap"><strong>${value}</strong></td></tr>`).join('')}</table>`;
 }
 
-export function cashCloseEmailHtml(report: CashCloseReport, brandName: string): string {
+/**
+ * O e-mail do fecho do turno. `extraHtml` entra depois dos artigos vendidos —
+ * é onde vai o estoque do turno (1147), feito à parte por quem o conhece.
+ */
+export function cashCloseEmailHtml(report: CashCloseReport, brandName: string, extraHtml = ''): string {
   const rows = [
     ['Fundo inicial', mt(report.opening_float_cents)],
     ['Vendas em dinheiro', mt(report.cash_sales_cents)],
@@ -148,7 +152,7 @@ export function cashCloseEmailHtml(report: CashCloseReport, brandName: string): 
     ['e-Mola', mt(report.payments.emola)],
     ['Cartão', mt(report.payments.credit_card)],
   ];
-  return `<!doctype html><html lang="pt"><body style="font-family:Arial,sans-serif;background:#0a0807;color:#f6f1e6;padding:24px"><main style="max-width:560px;margin:auto;background:#151310;padding:24px;border-radius:16px"><h1 style="color:#e5a93c">${escapeHtml(brandName)} ${escapeHtml(report.store_short_name)} — Fecho de Caixa</h1><p>${escapeHtml(report.shift_label)} · ${dateTime(report.opened_at)} a ${dateTime(report.closed_at)}</p><table style="width:100%;border-collapse:collapse">${rows.map(([label, value]) => `<tr><td style="padding:8px;border-bottom:1px solid #332a22">${label}</td><td style="padding:8px;text-align:right;border-bottom:1px solid #332a22"><strong>${value}</strong></td></tr>`).join('')}</table>${report.difference_reason ? `<p><strong>Motivo da diferença:</strong> ${escapeHtml(report.difference_reason)}</p>` : ''}${soldEmailHtml(report.sold)}${report.closed_by_name ? `<p>Fechado por: ${escapeHtml(report.closed_by_name)}</p>` : ''}</main></body></html>`;
+  return `<!doctype html><html lang="pt"><body style="font-family:Arial,sans-serif;background:#0a0807;color:#f6f1e6;padding:24px"><main style="max-width:560px;margin:auto;background:#151310;padding:24px;border-radius:16px"><h1 style="color:#e5a93c">${escapeHtml(brandName)} ${escapeHtml(report.store_short_name)} — Fecho de Caixa</h1><p>${escapeHtml(report.shift_label)} · ${dateTime(report.opened_at)} a ${dateTime(report.closed_at)}</p><table style="width:100%;border-collapse:collapse">${rows.map(([label, value]) => `<tr><td style="padding:8px;border-bottom:1px solid #332a22">${label}</td><td style="padding:8px;text-align:right;border-bottom:1px solid #332a22"><strong>${value}</strong></td></tr>`).join('')}</table>${report.difference_reason ? `<p><strong>Motivo da diferença:</strong> ${escapeHtml(report.difference_reason)}</p>` : ''}${soldEmailHtml(report.sold)}${extraHtml}${report.closed_by_name ? `<p>Fechado por: ${escapeHtml(report.closed_by_name)}</p>` : ''}</main></body></html>`;
 }
 
 /** O resumo do fecho do dia para o dono: os turnos, quem os fez, a soma e os artigos. */

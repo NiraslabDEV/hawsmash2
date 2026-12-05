@@ -4,6 +4,7 @@ import { isEmailConfigured, sendMail } from '@/lib/email/transport';
 import { cashCloseEmailHtml, cashCloseReportFromSession } from '@/lib/cash/report';
 import { getBrand } from '@/lib/brand/server';
 import { cashClientFromRequest } from '@/lib/cash/server-client';
+import { parseShiftStockReport, shiftStockEmailHtml } from '@/lib/estoque/turno';
 
 export async function POST(request: Request) {
   if (!(await isEmailConfigured())) {
@@ -34,12 +35,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Fecho não encontrado nesta loja.' }, { status: 404 });
   }
 
-  const [{ data: store }, { data: closer }, { data: settings }] = await Promise.all([
+  const [{ data: store }, { data: closer }, { data: settings }, stock] = await Promise.all([
     supabase.from('stores').select('short_name,owner_email').eq('id', session.store_id).single(),
     session.closed_by
       ? supabase.from('staff_profiles').select('full_name').eq('user_id', session.closed_by).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase.from('settings').select('owner_email').eq('id', 1).single(),
+    // O estoque do turno (1147) é um extra: se falhar, o e-mail do dinheiro sai na mesma.
+    supabase.rpc('shift_stock_report', { p_cash_session_id: session.id }).then(
+      (result) => result,
+      () => ({ data: null, error: null }),
+    ),
   ]);
   const ownerEmail = store?.owner_email || process.env.OWNER_EMAIL || settings?.owner_email;
   if (!ownerEmail) {
@@ -55,7 +61,11 @@ export async function POST(request: Request) {
   const result = await sendMail({ event: 'cash_close', storeId: session.store_id,
     to: ownerEmail,
     subject: `Fecho de Caixa — ${brandName} ${report.store_short_name}`,
-    html: cashCloseEmailHtml(report, brandName),
+    html: cashCloseEmailHtml(
+      report,
+      brandName,
+      stock.error ? '' : shiftStockEmailHtml(parseShiftStockReport(stock.data)),
+    ),
   });
   if (!result.ok) {
     console.error('[cash-close-email]', result.error);

@@ -2,6 +2,8 @@
 
 import { formatMT, type Cents } from '@delivery/core';
 
+import type { TomDosAvisos } from '@/lib/estoque/avisos';
+
 import { PosIcon, type PosIconName } from './pos-icons';
 
 /**
@@ -13,7 +15,7 @@ import { PosIcon, type PosIconName } from './pos-icons';
  * abre por cima dos produtos em vez de ficar ao lado. Abaixo de `lg` só.
  */
 
-export type PosView = 'menu' | 'delivery' | 'estafetas' | 'senhas' | 'mesas' | 'caixa';
+export type PosView = 'menu' | 'delivery' | 'estafetas' | 'senhas' | 'mesas' | 'caixa' | 'estoque';
 
 const mt = (c: number) => formatMT(c as Cents);
 
@@ -32,6 +34,7 @@ export function MobileBar({
   onCart,
   onView,
   onMais,
+  alerta = null,
 }: {
   posView: PosView;
   count: number;
@@ -40,8 +43,10 @@ export function MobileBar({
   onCart: () => void;
   onView: (view: PosView) => void;
   onMais: () => void;
+  /** Há estoque a acabar ou que acabou: o Estoque está no "Mais" (1149, avisos de 5 Dez). */
+  alerta?: TomDosAvisos;
 }) {
-  const noMais = posView === 'estafetas' || posView === 'senhas';
+  const noMais = posView === 'estafetas' || posView === 'senhas' || posView === 'estoque';
   return (
     <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/[0.07] bg-bg1 pb-[env(safe-area-inset-bottom)] lg:hidden">
       {posView === 'menu' && (
@@ -91,7 +96,17 @@ export function MobileBar({
             noMais ? 'text-gold' : 'text-ink-mute'
           }`}
         >
-          <PosIcon name="menu" size={22} />
+          <span className="relative">
+            <PosIcon name="menu" size={22} />
+            {alerta && (
+              <span
+                aria-label={alerta === 'acabou' ? 'Há estoque que acabou' : 'Há estoque a acabar'}
+                className={`absolute -right-1.5 -top-1 h-2.5 w-2.5 rounded-full ${
+                  alerta === 'acabou' ? 'bg-red-500' : 'bg-amber-400'
+                }`}
+              />
+            )}
+          </span>
           Mais
         </button>
       </nav>
@@ -111,6 +126,9 @@ export function MaisSheet({
   onVoid,
   onTrocaTurno,
   onLock,
+  foraDoSite = 0,
+  tomEstoque = null,
+  resumoEstoque = '',
 }: {
   onClose: () => void;
   online: boolean;
@@ -122,6 +140,12 @@ export function MaisSheet({
   onVoid: () => void;
   onTrocaTurno: () => void;
   onLock: () => void;
+  /** Produtos que o site esconde por falta de estoque (1149). */
+  foraDoSite?: number;
+  /** A cor do estoque: acabou (vermelho) ou a acabar (amarelo). */
+  tomEstoque?: TomDosAvisos;
+  /** "1 acabou · 2 a acabar". */
+  resumoEstoque?: string;
 }) {
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center lg:hidden">
@@ -137,6 +161,18 @@ export function MaisSheet({
           <Opcao icon="user" label="Estafetas" onClick={() => onView('estafetas')} />
           <Opcao icon="ticket" label="Senhas" onClick={() => onView('senhas')} />
           <Opcao icon="ban" label="Esgotados" onClick={onEsgotados} />
+          <Opcao
+            icon="box"
+            label={
+              foraDoSite > 0
+                ? `Estoque · ${foraDoSite} fora do site`
+                : resumoEstoque
+                  ? `Estoque · ${resumoEstoque}`
+                  : 'Estoque'
+            }
+            alerta={foraDoSite > 0 ? 'acabou' : tomEstoque}
+            onClick={() => onView('estoque')}
+          />
           <Opcao icon="lock" label="Bloquear · trocar" onClick={onLock} />
         </div>
 
@@ -182,12 +218,28 @@ export function MaisSheet({
   );
 }
 
-function Opcao({ icon, label, onClick }: { icon: PosIconName; label: string; onClick: () => void }) {
+function Opcao({
+  icon,
+  label,
+  onClick,
+  alerta = null,
+}: {
+  icon: PosIconName;
+  label: string;
+  onClick: () => void;
+  alerta?: TomDosAvisos;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="pos-btn !min-h-[4.5rem] !flex-col !gap-1.5 !rounded-[16px] !text-sm"
+      className={`pos-btn !min-h-[4.5rem] !flex-col !gap-1.5 !rounded-[16px] !text-sm ${
+        alerta === 'acabou'
+          ? '!border-red-400/60 !bg-red-500/15 !text-red-100'
+          : alerta === 'a_acabar'
+            ? '!border-amber-300/60 !bg-amber-400/15 !text-amber-100'
+            : ''
+      }`}
     >
       <PosIcon name={icon} size={22} />
       {label}
