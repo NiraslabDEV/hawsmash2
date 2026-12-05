@@ -245,3 +245,25 @@ export async function removeTableItem(
   if (error || !data) throw new Error(error?.message ?? 'remove_table_item');
   return data as RemoveTableItemResult;
 }
+
+export type PrintTableTabResult = {
+  request_id: string;
+  table_number?: number;
+  total_cents?: number;
+  order_count?: number;
+  duplicate: boolean;
+};
+
+/**
+ * Imprime no balcão a conta da mesa ainda por pagar (1151): cada artigo com o
+ * preço e o total, marcada "NÃO É RECIBO". Não fecha nada — o recibo sai no
+ * "FECHAR CONTA". Um `requestId` por toque: repetir o mesmo não imprime duas.
+ */
+export async function printTableTab(
+  supabase: SupabaseClient,
+  input: { requestId: string; deviceId: string; tableId: string },
+): Promise<PrintTableTabResult> {
+  const { data, error } = await supabase.rpc('print_table_tab', { p_payload: input });
+  if (error || !data) throw new Error(error?.message ?? 'print_table_tab');
+  return data as PrintTableTabResult;
+}

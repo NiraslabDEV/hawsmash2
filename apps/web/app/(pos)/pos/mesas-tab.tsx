@@ -9,6 +9,7 @@ import {
   fetchTableOverview,
   itemLabel,
   minutesOpen,
+  printTableTab,
   removeTableItem,
   tableErrorMessage,
   tableName,
@@ -97,6 +98,10 @@ export function MesasTab({
   const [campoCliente, setCampoCliente] = useState<CampoCliente | null>(null);
   const [aGuardarCliente, setAGuardarCliente] = useState(false);
   const [clienteErro, setClienteErro] = useState<string | null>(null);
+  // A conta por pagar em papel (1151): por mesa, a hora da última que saiu.
+  const [aImprimirConta, setAImprimirConta] = useState(false);
+  const [contaImpressa, setContaImpressa] = useState<{ tableId: string; texto: string } | null>(null);
+  const [contaErro, setContaErro] = useState<{ tableId: string; texto: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -169,6 +174,34 @@ export function MesasTab({
       if (message && /not_found|not_open|already_paid/.test(message)) setRetirada(null);
     } finally {
       setRetirando(false);
+      void load();
+    }
+  }
+
+  /**
+   * O resumo da conta para levar à mesa (1151): artigos, preços e total, com
+   * "NÃO É RECIBO". Não fecha nada; o recibo sai no "FECHAR CONTA". Cada toque
+   * é uma via nova — o botão fica preso enquanto a primeira não responde.
+   */
+  async function imprimirConta(mesa: PosTable) {
+    if (aImprimirConta) return;
+    setAImprimirConta(true);
+    setContaErro(null);
+    setContaImpressa(null);
+    try {
+      const result = await printTableTab(supabase, {
+        requestId: crypto.randomUUID(),
+        deviceId,
+        tableId: mesa.id,
+      });
+      setContaImpressa({
+        tableId: mesa.id,
+        texto: `Conta da mesa ${mesa.number} a sair no balcão (${mt(result.total_cents ?? tableTotalCents(mesa))}). Quando pagarem, toca em FECHAR CONTA.`,
+      });
+    } catch (error) {
+      setContaErro({ tableId: mesa.id, texto: tableErrorMessage(error instanceof Error ? error.message : undefined) });
+    } finally {
+      setAImprimirConta(false);
       void load();
     }
   }
@@ -526,6 +559,21 @@ export function MesasTab({
             >
               <PosIcon name="plus" size={20} />
               Pedir para a mesa {selected.number}
+            </button>
+            {contaImpressa?.tableId === selected.id && (
+              <p role="status" className="pos-note pos-note--ok">{contaImpressa.texto}</p>
+            )}
+            {contaErro?.tableId === selected.id && (
+              <p role="alert" className="pos-note pos-note--warn">{contaErro.texto}</p>
+            )}
+            <button
+              type="button"
+              disabled={selected.orders.length === 0 || aImprimirConta}
+              onClick={() => void imprimirConta(selected)}
+              className="pos-btn w-full"
+            >
+              <PosIcon name="printer" size={20} />
+              {aImprimirConta ? 'A imprimir…' : 'Imprimir conta'}
             </button>
             <button
               type="button"
