@@ -108,6 +108,18 @@ export function formatQty(qty: number): string {
   return qty < 0 ? `−${Math.abs(qty)}` : String(qty);
 }
 
+/**
+ * A nota de um movimento para mostrar ao lado do rótulo ("Entrada", "Perda"…).
+ * A entrada de mercadoria (1148) grava "Entrada · <nota>" ou "Entrada de
+ * mercadoria", e ao lado de "Entrada" isso lia-se "Entrada · Entrada · …".
+ */
+export function notaDoMovimento(reason: string, note: string | null | undefined): string | null {
+  const nota = note?.trim() || null;
+  if (!nota || reason !== 'receive') return nota;
+  if (nota === 'Entrada de mercadoria') return null;
+  return nota.startsWith('Entrada · ') ? nota.slice('Entrada · '.length).trim() || null : nota;
+}
+
 // ─── Procura e grupos ─────────────────────────────────────────────────────────
 
 export function normalize(text: string): string {

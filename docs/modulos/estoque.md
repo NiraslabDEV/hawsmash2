@@ -167,6 +167,12 @@ Offline, o POS vende pela cache; a sincronização pode deixar um saldo negativo
 recusa a venda. Um carrinho antigo no site pode fazer o mesmo (o `create_order` não reverifica o estoque): fica
 registado e a contagem resolve. Custo por preencher aparece como tal, sem margem inventada.
 
+**Últimos movimentos do item (1150).** De 27 Ago a 5 Dez a ficha do item no painel dizia sempre "Ainda sem
+movimentos": `list_ingredient_movements` (1026) ordenava por uma coluna que não existia e falhava em todas as
+chamadas, sem o ecrã o mostrar. A 1150 corrige só a ordenação; o rasto em `ingredient_movements` esteve sempre
+completo. A nota da entrada de mercadoria aparece sem o "Entrada · " que o rótulo já diz (`notaDoMovimento`),
+na ficha e no e-mail.
+
 ## Testes, decisões e pendências
 
 Suites de BD: [estoque-unico](../../packages/db/tests/estoque-unico.test.ts) (1144: negativo, extras, contagem, 1 por venda, menu; 1149: o caixa dá entrada e o produto volta ao site, relatório do e-mail só do servidor, contagem do painel no e-mail), [contagem-turno](../../packages/db/tests/contagem-turno.test.ts) (1147: às cegas, conferir, idempotência, lojas e perfis, relatório do turno), [entrada-mercadoria](../../packages/db/tests/entrada-mercadoria.test.ts) (1148: tudo ou nada, perfis e lojas, soma com rasto, repetir não soma), [recipes](../../packages/db/tests/recipes.test.ts), [stock-v2](../../packages/db/tests/stock-v2.test.ts), [item-availability](../../packages/db/tests/item-availability.test.ts) e [mesas](../../packages/db/tests/mesas.test.ts). Ecrã: [model.test.ts](../../apps/web/lib/estoque/__tests__/model.test.ts), [turno.test.ts](../../apps/web/lib/estoque/__tests__/turno.test.ts), [lancar.test.ts](../../apps/web/lib/estoque/__tests__/lancar.test.ts), [pos.test.ts](../../apps/web/lib/estoque/__tests__/pos.test.ts), [email.test.ts](../../apps/web/lib/estoque/__tests__/email.test.ts), [stock-email-route.test.ts](../../apps/web/lib/email/__tests__/stock-email-route.test.ts), [estoque.spec.ts](../../e2e/estoque.spec.ts) e [pos-estoque.spec.ts](../../e2e/pos-estoque.spec.ts); POS: [menu-availability.test.ts](../../apps/web/lib/pos/__tests__/menu-availability.test.ts).

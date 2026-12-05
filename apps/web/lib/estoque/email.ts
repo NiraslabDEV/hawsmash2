@@ -8,7 +8,7 @@
  */
 import { formatMT, type Cents } from '@delivery/core';
 
-import { formatQty, type StockUnit } from './model';
+import { formatQty, notaDoMovimento, type StockUnit } from './model';
 import type { ProdutoForaDoSite } from './pos';
 import { SHIFT_COUNT_TITLE, type ShiftCountKind } from './turno';
 
@@ -244,7 +244,8 @@ function countHtml(report: Extract<StockUpdateReport, { type: 'count' }>): strin
         .map((movement) => {
           const tipo = REASON[movement.reason] ?? movement.reason;
           const quem = movement.by_name ? ` · ${escapeHtml(movement.by_name)}` : '';
-          const nota = movement.note ? `<br><span style="color:#c9bcac">${escapeHtml(movement.note)}</span>` : '';
+          const textoNota = notaDoMovimento(movement.reason, movement.note);
+          const nota = textoNota ? `<br><span style="color:#c9bcac">${escapeHtml(textoNota)}</span>` : '';
           return `<tr><td style="${cell};white-space:nowrap">${quando(movement.at)}</td><td style="${cell}">${escapeHtml(movement.name)}${nota}</td><td style="${num}">${tipo} ${signed(movement.delta)}${quem}</td><td style="${num}">${formatQty(movement.qty_after)}</td></tr>`;
         })
         .join('')}</table>`

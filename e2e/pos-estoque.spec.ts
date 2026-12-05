@@ -92,8 +92,9 @@ test.describe('no PC da loja', () => {
   test('a caixa vê o que o site esconde, dá entrada e o produto volta', async ({ page }) => {
     await entrarNoPos(page, emails.pc);
 
-    // O separador acende-se com quantos produtos estão fora do site.
-    const separador = page.getByRole('button', { name: /^Estoque/ });
+    // O separador acende-se com quantos produtos estão fora do site. Nome
+    // exacto: o cartão do produto em falta também começa por "Estoque 0 ·".
+    const separador = page.getByRole('button', { name: /^Estoque( \d+)?$/ });
     await expect(separador).toContainText(/\d+/);
     await separador.click();
 

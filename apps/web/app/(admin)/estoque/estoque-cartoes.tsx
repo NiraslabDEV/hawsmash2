@@ -22,6 +22,7 @@ import {
   formatQty,
   groupNames,
   groupOf,
+  notaDoMovimento,
   parseQtyInput,
   stockErrorMessage,
   stockState,
@@ -620,7 +621,11 @@ function FolhaItem({
                 <span className="w-24 shrink-0 text-xs text-[#8b8378]">{dataHora(movimento.created_at)}</span>
                 <span className="min-w-0 flex-1 truncate text-[#C9BCAC]">
                   {MOTIVOS[movimento.reason]}
-                  {movimento.order_number ? ` · pedido ${movimento.order_number}` : movimento.note ? ` · ${movimento.note}` : ''}
+                  {movimento.order_number
+                    ? ` · pedido ${movimento.order_number}`
+                    : notaDoMovimento(movimento.reason, movimento.note)
+                      ? ` · ${notaDoMovimento(movimento.reason, movimento.note)}`
+                      : ''}
                 </span>
                 <span className={`w-12 text-right font-black tabular-nums ${movimento.delta < 0 ? 'text-[#ff9b9b]' : 'text-[#a8e0b6]'}`}>
                   {movimento.delta > 0 ? `+${movimento.delta}` : formatQty(movimento.delta)}

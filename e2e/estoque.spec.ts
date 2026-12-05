@@ -83,6 +83,7 @@ test.afterAll(async () => {
     await admin.from('ingredients').delete().eq('id', ingredientId);
   }
   if (userId) {
+    await admin.from('stock_receipts').delete().eq('received_by', userId);
     await admin.from('event_log').delete().eq('actor_user_id', userId);
     await admin.auth.admin.deleteUser(userId);
   }
@@ -105,8 +106,8 @@ test('dá entrada num item pelo cartão e vê o movimento', async ({ page }) => 
 
   const sheet = page.getByRole('dialog', { name: itemName });
   await expect(sheet).toBeVisible();
-  await sheet.getByRole('button', { name: '+5' }).click();
-  await sheet.getByRole('button', { name: '+1' }).click();
+  await sheet.getByRole('button', { name: '+5', exact: true }).click();
+  await sheet.getByRole('button', { name: '+1', exact: true }).click();
   await sheet.getByLabel('Nota').fill('Entrega do fornecedor');
   await sheet.getByRole('button', { name: 'Adicionar 6 → fica 8' }).click();
 
@@ -132,11 +133,20 @@ test('dá entrada num item pelo cartão e vê o movimento', async ({ page }) => 
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
+  // A entrada de um item é a mesma entrada de mercadoria (1149): o rasto leva
+  // "Entrada · <nota>" e fica um recibo, que é o que vai no e-mail ao dono.
   expect(movement).toMatchObject({
     delta: 6,
     reason: 'receive',
     qty_after: 8,
-    note: 'Entrega do fornecedor',
+    note: 'Entrada · Entrega do fornecedor',
     created_by: userId,
   });
+  const { data: receipt } = await admin
+    .from('stock_receipts')
+    .select('note,received_by')
+    .eq('store_id', storeId)
+    .eq('received_by', userId)
+    .maybeSingle();
+  expect(receipt).toMatchObject({ note: 'Entrega do fornecedor', received_by: userId });
 });
