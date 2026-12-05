@@ -448,6 +448,64 @@ describe("1081 · a conta da mesa", () => {
     totalDaMesa += precoHaw;
   });
 
+  it("1151 · imprimir a conta por pagar: preços e total, sem PAGO, e a mesa continua aberta", async () => {
+    const requestId = crypto.randomUUID();
+    criadasContas.push(requestId); // a limpeza apaga o papel por request_id
+    const { data, error } = await caixa.rpc("print_table_tab", {
+      p_payload: { requestId, deviceId, tableId: mesaId },
+    });
+    expect(error).toBeNull();
+    expect(data).toMatchObject({ table_number: MESA, total_cents: totalDaMesa, order_count: 3, duplicate: false });
+
+    const { data: papel } = await admin
+      .from("print_jobs")
+      .select("kind,station,payload")
+      .eq("request_id", requestId);
+    expect(papel).toHaveLength(1);
+    const conta = papel![0];
+    expect(conta).toMatchObject({
+      kind: "order",
+      station: "counter",
+      payload: {
+        formato: "talao_completo",
+        order_number: `CONTA MESA ${MESA}`,
+        total_cents: totalDaMesa,
+        payments: null,
+        payment_method: null,
+      },
+    });
+    // Cada linha com o preço; a soma das linhas é o subtotal. E diz que não é recibo.
+    const linhas = conta.payload.items as { line_total_cents: number }[];
+    expect(linhas.every((l) => l.line_total_cents > 0)).toBe(true);
+    expect(linhas.reduce((soma, l) => soma + l.line_total_cents, 0)).toBe(conta.payload.subtotal_cents);
+    expect(conta.payload.notes).toContain("NÃO É RECIBO");
+
+    // Não fecha nada: os três pedidos continuam por pagar na mesa.
+    expect((await mesaNoPos())?.orders).toHaveLength(3);
+
+    // O mesmo toque repetido (rede que falha) não imprime duas vezes.
+    const repetido = await caixa.rpc("print_table_tab", {
+      p_payload: { requestId, deviceId, tableId: mesaId },
+    });
+    expect(repetido.data).toMatchObject({ duplicate: true });
+    const { count } = await admin
+      .from("print_jobs")
+      .select("id", { count: "exact", head: true })
+      .eq("request_id", requestId);
+    expect(count).toBe(1);
+  });
+
+  it("1151 · a conta de uma mesa de outra loja, ou sem terminal, é recusada", async () => {
+    const outra = await caixaMaputo.rpc("print_table_tab", {
+      p_payload: { requestId: crypto.randomUUID(), deviceId, tableId: mesaId },
+    });
+    expect(outra.error?.message).toMatch(/invalid_or_unauthorised_device|pos_access_denied/);
+    const semTerminal = await caixa.rpc("print_table_tab", {
+      p_payload: { requestId: crypto.randomUUID(), tableId: mesaId },
+    });
+    expect(semTerminal.error).not.toBeNull();
+  });
+
   it("fechar a conta cobra tudo de uma vez: misto, troco, gaveta e talão, e liberta a mesa", async () => {
     const clientCloseId = crypto.randomUUID();
     const emola = 50000;

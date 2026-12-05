@@ -211,6 +211,7 @@ do balcão. Entra como o estafeta, com telefone + PIN e token opaco. Mini POS (1
 da loja, muda de mesa, pede a conta, reimprime e marca esgotado; cobra só com autorização (`waiters.can_charge`) e
 **nunca em notas**, porque a gaveta não sabe o que está na mão dele. Desconto e venda sem mesa ficam no POS.
 Conta da mesa (1128, 1129): vive até ao fecho do dia, não até à meia-noite. Nome, telefone e característica são da conta.
+Conta por pagar (1151): "Imprimir conta" põe no balcão um resumo com preços e total, marcado "NÃO É RECIBO" — não fecha nada; o recibo sai no FECHAR CONTA.
 [Pedidos](docs/modulos/pedidos.md) · [mesas](docs/modulos/mesas.md) · [garçons](docs/modulos/garcons.md) · [estafetas](docs/modulos/estafetas.md).
 
 ---
