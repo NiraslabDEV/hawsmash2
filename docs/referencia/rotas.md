@@ -86,6 +86,7 @@ Prefixo comum **/api**; ficheiro correspondente em **apps/web/app/api**. Os dois
 | /health | GET | Público; disponibilidade HTTP, não prova ponta a ponta |
 | /mcp | POST, GET, DELETE, OPTIONS | SDK Streamable HTTP, flag/origem/limites; ver ADR 0005 |
 | /menu | GET | Público; `get_menu` por loja/canal **mais** `get_store_promotions` na mesma resposta (`promotions`), em paralelo e best-effort: sem promoções, ou antes da 1113 estar aplicada, o campo vem `null` e o cardápio abre na mesma |
+| /marketing | GET | Público; só as cinco etiquetas de marketing (`settings`: GTM, GA4, Meta, Google Ads), 5 min de cache. É o que o aviso de cookies lê — antes pedia a `/menu` inteira em cada visita |
 | /order-status/[orderId] | GET | Público por UUID; get_order_status |
 | /payments | POST | Público; create_order, claim_online_checkout e fornecedor da loja/método |
 | /payments/verify | POST | UUID → consulta fornecedor/confirmador comum |
