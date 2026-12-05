@@ -86,6 +86,9 @@ describe('e-mail de estoque actualizado (1149)', () => {
     expect(html).toContain('+60 entrou');
     expect(html).toContain('primeira contagem');
     expect(html).toContain('Entrada +60');
+    // A nota da entrada sem o "Entrada · " que o rótulo já diz.
+    expect(html).toContain('>padaria</span>');
+    expect(html).not.toContain('Entrada · padaria');
     // Nomes vêm da BD: escapados.
     expect(html).toContain('Ana &lt;Caixa&gt;');
     expect(html).not.toContain('<Caixa>');

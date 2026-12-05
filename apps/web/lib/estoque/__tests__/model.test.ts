@@ -10,6 +10,7 @@ import {
   formatQty,
   groupNames,
   makeableUnits,
+  notaDoMovimento,
   parseQtyInput,
   productsWithoutRecipe,
   stockErrorMessage,
@@ -91,6 +92,15 @@ describe('estado do cartão', () => {
     expect(unitLabel('un', -1)).toBe('unidade');
     expect(unitLabel('un', 80)).toBe('unidades');
     expect(unitLabel('g', 500)).toBe('g');
+  });
+
+  it('não repete "Entrada" na nota de uma entrada de mercadoria', () => {
+    expect(notaDoMovimento('receive', 'Entrada · Entrega do fornecedor')).toBe('Entrega do fornecedor');
+    expect(notaDoMovimento('receive', 'Entrada de mercadoria')).toBeNull();
+    expect(notaDoMovimento('receive', 'Padaria')).toBe('Padaria');
+    expect(notaDoMovimento('waste', 'Entrada · não mexe')).toBe('Entrada · não mexe');
+    expect(notaDoMovimento('manual', '  ')).toBeNull();
+    expect(notaDoMovimento('sale', null)).toBeNull();
   });
 });
 

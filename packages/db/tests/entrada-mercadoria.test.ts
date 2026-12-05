@@ -167,5 +167,21 @@ describe("entrada de mercadoria em lote (1148)", () => {
     const { data: receipt } = await manager.from("stock_receipts").select("note,items").eq("id", data.receipt_id).single();
     expect(receipt?.note).toBe("Fornecedor da carne");
     expect(receipt?.items).toHaveLength(2);
+
+    // 1150: o servidor (service_role) lê o recibo — suporte e limpeza dos testes.
+    const asAdmin = await admin.from("stock_receipts").select("id").eq("id", data.receipt_id).single();
+    expect(asAdmin.error).toBeNull();
+    expect(asAdmin.data?.id).toBe(data.receipt_id);
+
+    // 1150: a ficha do item no painel lê estes movimentos — até aqui dava erro.
+    const listed = await manager.rpc("list_ingredient_movements", {
+      p_store_id: matolaStoreId,
+      p_ingredient_id: carneId,
+      p_limit: 15,
+    });
+    expect(listed.error).toBeNull();
+    expect(listed.data).toEqual([
+      expect.objectContaining({ delta: 50, qty_after: 48, reason: "receive", note: "Entrada · Fornecedor da carne" }),
+    ]);
   });
 });
